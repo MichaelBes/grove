@@ -184,9 +184,8 @@ const ICON = {
 // ---------- presets ----------
 const PRESETS = {
   Spiritual: [
-    { key: 'katameros', name: 'Daily Katameros readings', freq: 'daily', due: '21:00', sub: 'Every day' },
-    { key: 'agpeya-prime', name: 'Agpeya – Prime', freq: 'daily', due: '09:00', sub: 'Morning prayer' },
-    { key: 'agpeya-compline', name: 'Agpeya – Compline', freq: 'daily', due: '22:00', sub: 'Before bed' },
+    { key: 'prayer-morning', name: 'Morning prayer', freq: 'daily', due: '09:00', sub: 'Your own prayer rule' },
+    { key: 'prayer-night', name: 'Prayer before bed', freq: 'daily', due: '22:00', sub: 'Your own prayer rule' },
     { key: 'psalm', name: 'A Psalm a day', freq: 'daily', due: '21:00', sub: 'Every day' },
     { key: 'book', name: 'Spiritual book, one chapter', freq: 'daily', due: '21:00', sub: 'You choose the book' },
     { key: 'synaxarium', name: 'Synaxarium of the day', freq: 'daily', due: '21:00', sub: 'Every day' },

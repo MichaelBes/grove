@@ -1,6 +1,6 @@
 # Grove — update instructions (for an AI assistant)
 
-This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.2.0.**
+This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.2.1.**
 
 Work through it top to bottom:
 
@@ -57,6 +57,42 @@ Run each check. If one fails, do the section of `DEPLOY_INSTRUCTIONS.md` named i
 | 0.8 | `curl -s -D - -o /dev/null -H "Origin: https://michaelbes.github.io" https://API/api/health \| grep -i access-control-allow-origin` | `https://michaelbes.github.io` | Section B5 (`ALLOWED_ORIGINS`), redeploy |
 
 When all eight pass, 1.0.0 is complete. Continue to the updates.
+
+---
+
+## Update 1.2.1 — Simpler prayer suggestions (December 2026)
+
+**Already done if** `/api/health` shows `"version":"1.2.1"` **and** `version.json` shows `1.2.1`.
+
+**What changes:**
+- In **Add habit → Suggested**, "Daily Katameros readings" is removed.
+- "Agpeya – Prime" and "Agpeya – Compline" are replaced by **"Morning prayer"** (due 9:00 AM) and **"Prayer before bed"** (due 10:00 PM), so each person follows their own prayer rule.
+- **No change to existing data:** anyone who already added one of the old habits keeps it, with its history. If Michael wants old habits renamed, ask him first; don't edit habits in the database.
+
+**Files in this update** (copy over the repo's copies):
+
+| File | Change |
+|---|---|
+| `docs/app.js` | The suggested-habit list (the `PRESETS` block) |
+| `docs/version.json` | `1.2.1` |
+| `docs/index.html` | `?v=4` → `?v=5` |
+| `docs/sw.js` | `grove-v4` → `grove-v5`, `?v=4` → `?v=5` |
+| `worker/src/index.js` | `VERSION = '1.2.1'` only |
+| `CHANGELOG.md`, `UPDATE_INSTRUCTIONS.md` | New 1.2.1 entries |
+
+**Before copying:** if the repo has changed since 1.2.0 (`git log -1` is newer than "Grove 1.2.0…"), don't overwrite those files. Apply the same edits by hand instead: in `docs/app.js`, delete the `katameros` preset line and replace the two `agpeya-…` preset lines with:
+```js
+    { key: 'prayer-morning', name: 'Morning prayer', freq: 'daily', due: '09:00', sub: 'Your own prayer rule' },
+    { key: 'prayer-night', name: 'Prayer before bed', freq: 'daily', due: '22:00', sub: 'Your own prayer rule' },
+```
+Then bump the version numbers as listed above, to the next unused ones.
+
+**Steps:**
+1. `cd worker && npx wrangler deploy`, then `curl -s https://API/api/health` should show `"version":"1.2.1"`.
+2. Commit (`Grove 1.2.1: simpler prayer suggestions`) and push. Wait for Pages, then `curl -s https://michaelbes.github.io/grove/version.json` should show `1.2.1`.
+3. Test: open the site → **Add habit → Suggested**. The Spiritual list should show Morning prayer, Prayer before bed, A Psalm a day, Spiritual book and Synaxarium, and no Katameros or Agpeya.
+
+**Not changing:** database, secrets, `docs/config.js`, `worker/wrangler.toml`.
 
 ---
 
