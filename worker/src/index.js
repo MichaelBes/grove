@@ -15,7 +15,7 @@ const FREQS = ['daily', 'weekdays', 'weekly3'];
 const NUDGES_PER_DAY = 2; // per recipient, across the whole garden
 const CHEERS_PER_DAY = 3; // per recipient, across the whole garden
 const NUDGE_EARLIEST = '12:00'; // no nudges in the morning, in the recipient's time zone
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const DEFAULT_TZ = 'America/Chicago';
 
 export function stageFor(gp) {

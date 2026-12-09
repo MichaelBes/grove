@@ -1,6 +1,6 @@
 # Grove — update instructions (for an AI assistant)
 
-This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.1.0.**
+This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.2.0.**
 
 Work through it top to bottom:
 
@@ -57,6 +57,40 @@ Run each check. If one fails, do the section of `DEPLOY_INSTRUCTIONS.md` named i
 | 0.8 | `curl -s -D - -o /dev/null -H "Origin: https://michaelbes.github.io" https://API/api/health \| grep -i access-control-allow-origin` | `https://michaelbes.github.io` | Section B5 (`ALLOWED_ORIGINS`), redeploy |
 
 When all eight pass, 1.0.0 is complete. Continue to the updates.
+
+---
+
+## Update 1.2.0 — Partial credit, private habits, invitations, recovery (December 2026)
+
+**Already done if** `/api/health` shows `"version":"1.2.0"` **and** `version.json` shows `1.2.0`. If only one of them does, do just the half that's missing: deploy the Worker, or publish the app.
+
+**What changes:**
+- Partial credit: at least half of required habits done earns +0.5 growth and pauses the streak instead of wilting.
+- A full tree keeps growing another tree every further 40 growth.
+- The shared tree grows by the share of the garden showing up each day instead of needing everyone.
+- Personal habit names stay private; garden members only see shared habits.
+- Shared habits arrive as invitations to accept or decline.
+- One-time transfer codes sign in on a computer or new phone. The garden admin can issue recovery codes and delete accounts with the `ADMIN_KEY` secret.
+- Nudges only after midday in the recipient's time zone, capped per recipient across the garden; cheers capped per recipient too; no automatic partner alert.
+- Accidental zooming stopped (`touch-action: manipulation`, text inputs at 16px) while pinch-to-zoom stays.
+
+**Deploy steps this update needs:**
+1. **New secret `ADMIN_KEY`** on the `grove-api` Worker. Michael sets it himself in the Cloudflare dashboard (Workers & Pages → grove-api → Settings → Variables and Secrets → Add → Secret). Never commit it or paste it in chat. Recovery codes and admin account deletion return 403 until it is set.
+2. **Database additions** (skip any that already exist; the live database already has them). Run `worker/schema.sql` against `grove-db` — it is safe to run more than once — or apply just the new parts:
+   ```sql
+   ALTER TABLE habits ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+   ALTER TABLE habits ADD COLUMN invited_by TEXT;
+   CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS recovery_codes (code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL);
+   ```
+   The two `ALTER TABLE` lines error if the columns already exist; that error means they are already applied.
+3. **Deploy the Worker, then publish the app** (push to `main`; GitHub Pages serves `docs/`). Verify:
+   ```bash
+   curl -s https://API/api/health                 # → "version":"1.2.0"
+   curl -s https://michaelbes.github.io/grove/version.json   # → {"version":"1.2.0"}
+   ```
+
+**Not changing:** `docs/config.js` and `worker/wrangler.toml` live values (never overwrite them with placeholders), VAPID keys, icons, manifest.
 
 ---
 

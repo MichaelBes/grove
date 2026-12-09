@@ -1,7 +1,7 @@
 // Grove service worker: offline shell + push notifications.
 // Bump CACHE when you change files so phones pick up the new version.
-const CACHE = 'grove-v3';
-const SHELL = ['./', './index.html', './styles.css?v=3', './app.js?v=3', './config.js?v=3', './manifest.webmanifest', './icons/icon-192.png'];
+const CACHE = 'grove-v4';
+const SHELL = ['./', './index.html', './styles.css?v=4', './app.js?v=4', './config.js?v=4', './manifest.webmanifest', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));

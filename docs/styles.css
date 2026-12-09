@@ -6,7 +6,9 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 button,input,select{font:inherit;color:inherit}
+input,select,textarea{font-size:16px}
 button{cursor:pointer}
 a{color:var(--green)}
 .ofs{font-family:Outfit,Inter,sans-serif}
