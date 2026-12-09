@@ -1,0 +1,26 @@
+# Grove API — Cloudflare Worker config.
+# Values marked REPLACE_... are filled in during setup (see DEPLOY_INSTRUCTIONS.md).
+
+name = "grove-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "grove-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Checks every 15 minutes for reminders ("your tree is getting thirsty")
+# and partner alerts ("Michael hasn't checked in yet").
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+# Comma-separated list of sites allowed to call this API (no trailing slash).
+ALLOWED_ORIGINS = "https://michaelbes.github.io,http://localhost:8080"
+# Contact for push services (required by Apple/Google). Must start with mailto: or https://
+VAPID_SUBJECT = "mailto:michaelbeshara3@gmail.com"
+# Public half of the push key pair (safe to commit). The private half is a secret:
+#   npx wrangler secret put VAPID_PRIVATE_KEY
+VAPID_PUBLIC_KEY = "REPLACE_WITH_VAPID_PUBLIC_KEY"
