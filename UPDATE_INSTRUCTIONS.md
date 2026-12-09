@@ -1,6 +1,6 @@
 # Grove — update instructions (for an AI assistant)
 
-This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.2.1.**
+This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.3.0.**
 
 Work through it top to bottom:
 
@@ -57,6 +57,48 @@ Run each check. If one fails, do the section of `DEPLOY_INSTRUCTIONS.md` named i
 | 0.8 | `curl -s -D - -o /dev/null -H "Origin: https://michaelbes.github.io" https://API/api/health \| grep -i access-control-allow-origin` | `https://michaelbes.github.io` | Section B5 (`ALLOWED_ORIGINS`), redeploy |
 
 When all eight pass, 1.0.0 is complete. Continue to the updates.
+
+---
+
+## Update 1.3.0 — Times a week, time field fix (December 2026)
+
+**Already done if** `/api/health` shows `"version":"1.3.0"` **and** `version.json` shows `1.3.0`.
+
+**This update includes 1.2.1.** If 1.2.1 isn't live yet, skip its section below: applying 1.3.0 covers both.
+
+**What changes:**
+- **Custom times a week:** in Add habit → Custom, "How often" now offers Every day / Weekdays / **Times a week**. Choosing Times a week shows a − / + picker for 1–6 times. These habits count toward a weekly goal and never block a day, the same as the old "3× a week". The frequency is stored in the existing `freq` column as `weekly1`…`weekly6`; old `weekly3` habits are the same thing.
+- **Time field fix:** the "Check in by" time field fits the screen width on iPhone, so the page no longer scrolls sideways.
+- Plus everything in 1.2.1: Katameros removed from the suggestions, and the Agpeya presets replaced by Morning prayer and Prayer before bed.
+
+**No database change**, no new secrets.
+
+**Files in this update** (copy over the repo's copies):
+
+| File | Change |
+|---|---|
+| `worker/src/index.js` | `FREQS` accepts `weekly1`…`weekly6`; weekly counts work for any of them; `VERSION = '1.3.0'` |
+| `worker/schema.sql` | Comment only |
+| `docs/app.js` | Suggested habits (1.2.1); frequency labels; Times-a-week picker |
+| `docs/styles.css` | New rules at the end (time field, picker) |
+| `docs/index.html`, `docs/sw.js` | `?v=6`, cache `grove-v6` |
+| `docs/version.json` | `1.3.0` |
+| `CHANGELOG.md`, `UPDATE_INSTRUCTIONS.md` | New entries |
+
+**Before copying:** check `git log -1`. If the repo has commits newer than "Grove 1.2.0…" that touch these files, don't overwrite them. Merge the changes by hand (`git diff` between the repo and the zip shows exactly what to carry over), and use the next unused version numbers.
+
+**Steps:**
+1. Deploy the API first; the new API still works with the old app: `cd worker && npx wrangler deploy`, then `curl -s https://API/api/health` should show `"version":"1.3.0"`.
+2. Commit (`Grove 1.3.0: times a week, time field fix, simpler prayer suggestions`) and push. Then `curl -s https://michaelbes.github.io/grove/version.json` should show `1.3.0`.
+3. Test on a phone-sized window (390 px wide):
+   - **Add habit → Custom:** the page must not scroll sideways, including with "Remind me" on.
+   - Tap **Times a week**: the picker appears at 3. Tap + up to 6 (+ then greys out) and − down to 1.
+   - Add a habit at 4× a week. My tree should show "0 of 4 this week". Check it off and it shows "1 of 4 this week".
+   - **Suggested:** no Katameros or Agpeya; Morning prayer and Prayer before bed are listed.
+4. **Tell Michael:**
+   > Grove 1.3.0 is live: custom habits can be any number of times a week, the time box no longer scrolls sideways, and the prayer suggestions are simpler. Close and reopen the app to update.
+
+**Not changing:** database, secrets, `docs/config.js`, `worker/wrangler.toml`.
 
 ---
 

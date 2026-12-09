@@ -11,11 +11,12 @@ const STAGES = [
   { key: 'young', name: 'Young tree', at: 21 },
   { key: 'full', name: 'Full tree', at: 40 },
 ];
-const FREQS = ['daily', 'weekdays', 'weekly3'];
+// weeklyN = N times a week (1–6), e.g. weekly3. These never block a day; they count toward a weekly goal.
+const FREQS = ['daily', 'weekdays', 'weekly1', 'weekly2', 'weekly3', 'weekly4', 'weekly5', 'weekly6'];
 const NUDGES_PER_DAY = 2; // per recipient, across the whole garden
 const CHEERS_PER_DAY = 3; // per recipient, across the whole garden
 const NUDGE_EARLIEST = '12:00'; // no nudges in the morning, in the recipient's time zone
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const DEFAULT_TZ = 'America/Chicago';
 
 export function stageFor(gp) {
@@ -227,7 +228,7 @@ async function computeFor(env, users) {
       requiredToday: requiredOn(h, today),
       doneToday: doneSet.has(h.id + '|' + today),
       doneAt: doneAt[h.id] || null,
-      weekCount: h.freq === 'weekly3' ? mine.filter((c) => c.habit_id === h.id && c.day >= ws && c.day <= today).length : null,
+      weekCount: /^weekly\d$/.test(h.freq) ? mine.filter((c) => c.habit_id === h.id && c.day >= ws && c.day <= today).length : null,
     }));
     return { user: u, today, time, habits: list, result };
   });

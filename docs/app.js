@@ -199,7 +199,8 @@ const PRESETS = {
     { key: 'bed', name: 'In bed by 11 PM', freq: 'daily', due: '23:00', sub: 'Every day' },
   ],
 };
-const FREQ_LABEL = { daily: 'Every day', weekdays: 'Weekdays', weekly3: '3× a week' };
+const perWeek = (f) => { const m = /^weekly(\d)$/.exec(f || ''); return m ? +m[1] : null; };
+const freqLabel = (f) => f === 'daily' ? 'Every day' : f === 'weekdays' ? 'Weekdays' : perWeek(f) ? `${perWeek(f)}× a week` : '';
 function fmtTime(hhmm) {
   if (!hhmm) return '';
   const [h, m] = hhmm.split(':').map(Number);
@@ -247,7 +248,7 @@ function healthLine(health, today) {
 
 function invitesBanner() {
   if (!S.invites || !S.invites.length) return '';
-  return S.invites.map((h) => `<div class="banner"><b>${esc(h.invitedBy || 'A friend')}</b> invited you to a shared habit: <b>${esc(h.name)}</b> (${FREQ_LABEL[h.freq]}${h.dueTime ? ', by ' + fmtTime(h.dueTime) : ''}). Join only if it fits your life.
+  return S.invites.map((h) => `<div class="banner"><b>${esc(h.invitedBy || 'A friend')}</b> invited you to a shared habit: <b>${esc(h.name)}</b> (${freqLabel(h.freq)}${h.dueTime ? ', by ' + fmtTime(h.dueTime) : ''}). Join only if it fits your life.
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn small" data-accept="${h.id}">Join habit</button><button class="btn small ghost" data-decline="${h.id}">No thanks</button></div></div>`).join('');
 }
 
@@ -257,9 +258,9 @@ function renderTree() {
   const hl = healthLine(h, st);
   const habits = [...S.habits].sort((a, b) => b.requiredToday - a.requiredToday);
   const rows = habits.map((x) => {
-    const sub = x.freq === 'weekly3'
-      ? `${Math.min(3, x.weekCount || 0)} of 3 this week`
-      : `${FREQ_LABEL[x.freq]}${x.dueTime ? ' · by ' + fmtTime(x.dueTime) : ''}${!x.requiredToday ? ' · not today' : ''}`;
+    const sub = perWeek(x.freq)
+      ? `${Math.min(perWeek(x.freq), x.weekCount || 0)} of ${perWeek(x.freq)} this week`
+      : `${freqLabel(x.freq)}${x.dueTime ? ' · by ' + fmtTime(x.dueTime) : ''}${!x.requiredToday ? ' · not today' : ''}`;
     return `<div class="habit">
       <button class="check" data-check="${x.id}" aria-label="${x.doneToday ? 'Uncheck' : 'Check off'} ${esc(x.name)}">${x.doneToday ? `<span class="fill">${ICON.check}</span>` : '<span class="ring"></span>'}</button>
       <div class="t"><div class="n">${esc(x.name)}</div><div class="s">${sub}</div></div>
@@ -398,7 +399,7 @@ function sheetFor(g) {
     stats = [['Streak', m.streak ? `${m.streak} day${m.streak === 1 ? '' : 's'}` : 'Paused'], ['Today', `${m.today.done} of ${m.today.total}`], ['Growth', `${Math.round(m.tree.gp * 10) / 10}`]];
     const hs = [...(m.isMe ? S.habits : m.habits)].sort((a, b) => b.requiredToday - a.requiredToday);
     rows = hs.length ? hs.map((h) => {
-      const note = h.doneToday ? (h.doneAt ? fmtTime(h.doneAt) : 'done') : h.freq === 'weekly3' ? `${Math.min(3, h.weekCount || 0)} of 3 this week` : !h.requiredToday ? 'not today' : h.dueTime ? `due ${fmtTime(h.dueTime)}` : '';
+      const note = h.doneToday ? (h.doneAt ? fmtTime(h.doneAt) : 'done') : perWeek(h.freq) ? `${Math.min(perWeek(h.freq), h.weekCount || 0)} of ${perWeek(h.freq)} this week` : !h.requiredToday ? 'not today' : h.dueTime ? `due ${fmtTime(h.dueTime)}` : '';
       return `<div class="srow">${h.doneToday ? check : ring}<span class="sn">${esc(h.name)}</span><span class="sm">${note}</span></div>`;
     }).join('') + (m.isMe ? '' : '<div class="sm" style="margin-top:8px">Personal habits are private; shared habits show here.</div>') : '<div class="sm">' + (m.isMe ? 'No habits yet.' : 'No shared habits. Personal habits are private.') + '</div>';
     if (m.isMe) actions = '<a class="btn" style="background:var(--card);color:var(--green-dk)" href="#tree">Open my tree</a>';
@@ -456,12 +457,13 @@ function renderAdd() {
 
 function renderHabitForm() {
   const d = ui.draft || (ui.draft = { name: '', freq: 'daily', due: '21:00', remind: true, shared: false, presetKey: null });
-  const pill = (f, l) => `<button class="pill ${d.freq === f ? 'on' : ''}" data-freq="${f}">${l}</button>`;
+  const pill = (f, l) => `<button class="pill ${(f === 'weekly' ? perWeek(d.freq) : d.freq === f) ? 'on' : ''}" data-freq="${f}">${l}</button>`;
+  const pw = perWeek(d.freq);
   return `<div class="page"><div class="sm">Pick one, or make your own</div><h1>Add a habit</h1>
     <div class="seg"><button data-tab="suggested">Suggested</button><button class="on" data-tab="custom">Custom</button></div>
     <div style="margin-top:18px">
       <div class="field"><label class="f" for="hname">Habit name</label><input class="input" id="hname" maxlength="60" placeholder="e.g. Memorize one verse" value="${esc(d.name)}"></div>
-      <div class="field"><div class="f">How often</div><div class="pills">${pill('daily', 'Every day')}${pill('weekdays', 'Weekdays')}${pill('weekly3', '3× a week')}</div></div>
+      <div class="field"><div class="f">How often</div><div class="pills">${pill('daily', 'Every day')}${pill('weekdays', 'Weekdays')}${pill('weekly', 'Times a week')}</div></div>${pw ? `<div class="field"><div class="f">How many times a week</div><div class="stepper"><button class="pill" data-pw="-1" aria-label="Fewer times a week" ${pw <= 1 ? 'disabled' : ''}>−</button><div class="pwv"><b>${pw}</b> time${pw === 1 ? '' : 's'} a week</div><button class="pill" data-pw="1" aria-label="More times a week" ${pw >= 6 ? 'disabled' : ''}>+</button></div><div class="hint">Any days you like. These don’t count against your streak.</div></div>` : ''}
       <div class="switch-row"><div class="t"><div style="font-size:14px;font-weight:600">Remind me</div><div class="hint" style="margin:2px 0 0">If it’s not done by this time, your tree gets thirsty and you get a reminder.</div></div><input type="checkbox" class="switch" id="hremind" ${d.remind ? 'checked' : ''} aria-label="Remind me"></div>
       <div class="field" ${d.remind ? '' : 'hidden'}><label class="f" for="hdue">Check in by</label><input class="input" type="time" id="hdue" value="${esc(d.due)}"></div>
       ${S.garden ? `<div class="switch-row"><div class="t"><div style="font-size:14px;font-weight:600">Share with your garden</div><div class="hint" style="margin:2px 0 0">Everyone in ${esc(S.garden.name)} gets an invitation and can choose to join.</div></div><input type="checkbox" class="switch" id="hshared" ${d.shared ? 'checked' : ''} aria-label="Share with your garden"></div>` : ''}
@@ -478,7 +480,7 @@ function renderMe() {
   else if (perm === 'denied') notif = '<div class="hint">Notifications are blocked. Turn them on in your phone’s Settings → Notifications → Grove.</div>';
   else if (S.me.pushDevices > 0 && perm === 'granted') notif = `<div class="hint" style="margin-bottom:10px">Notifications are on for ${S.me.pushDevices} device${S.me.pushDevices === 1 ? '' : 's'}.</div><button class="btn ghost small" data-act="test-push">Send a test notification</button>`;
   else notif = '<button class="btn" data-act="enable-push">Turn on notifications</button><div class="hint">For reminders, nudges, and when friends finish their day.</div>';
-  const habits = S.habits.map((h) => `<div class="habit" style="padding-left:14px"><div class="t"><div class="n">${esc(h.name)}</div><div class="s">${FREQ_LABEL[h.freq]}${h.dueTime ? ' · by ' + fmtTime(h.dueTime) : ''}${h.sharedKey ? ' · shared' : ''}</div></div><button class="btn danger small" data-del="${h.id}" aria-label="Remove ${esc(h.name)}">Remove</button></div>`).join('');
+  const habits = S.habits.map((h) => `<div class="habit" style="padding-left:14px"><div class="t"><div class="n">${esc(h.name)}</div><div class="s">${freqLabel(h.freq)}${h.dueTime ? ' · by ' + fmtTime(h.dueTime) : ''}${h.sharedKey ? ' · shared' : ''}</div></div><button class="btn danger small" data-del="${h.id}" aria-label="Remove ${esc(h.name)}">Remove</button></div>`).join('');
   return `<div class="page"><div class="sm">Settings</div><h1>You</h1>
     <div class="section"><label class="f" for="myname">Your name</label>
       <div style="display:flex;gap:8px"><input class="input" id="myname" maxlength="40" value="${esc(S.me.name)}"><button class="btn small ghost" data-act="save-name">Save</button></div></div>
@@ -555,7 +557,8 @@ function bind() {
     ui.draft = { name: p.name, freq: p.freq, due: p.due, remind: true, shared: false, presetKey: p.key };
     ui.addTab = 'custom'; sound('tick'); render();
   }));
-  app.querySelectorAll('[data-freq]').forEach((b) => (b.onclick = () => { syncDraft(); ui.draft.freq = b.dataset.freq; render(); }));
+  app.querySelectorAll('[data-freq]').forEach((b) => (b.onclick = () => { syncDraft(); ui.draft.freq = b.dataset.freq === 'weekly' ? `weekly${perWeek(ui.draft.freq) || 3}` : b.dataset.freq; render(); }));
+  app.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = () => { syncDraft(); const n = Math.max(1, Math.min(6, (perWeek(ui.draft.freq) || 3) + Number(b.dataset.pw))); ui.draft.freq = `weekly${n}`; render(); }));
   app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => removeHabit(b.dataset.del)));
   const rem = $('#hremind'); if (rem) rem.onchange = () => { syncDraft(); render(); };
   const ss = $('#soundsw'); if (ss) ss.onchange = () => { LS.set('sound', ss.checked); if (ss.checked) sound('plink'); };

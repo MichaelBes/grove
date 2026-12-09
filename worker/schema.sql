@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS habits (
   name TEXT NOT NULL,
   icon TEXT,
   preset_key TEXT,
-  freq TEXT NOT NULL DEFAULT 'daily',   -- daily | weekdays | weekly3
+  freq TEXT NOT NULL DEFAULT 'daily',   -- daily | weekdays | weekly1…weekly6 (times a week)
   due_time TEXT,                        -- 'HH:MM' in the user's time zone, or NULL for no reminder
   shared_key TEXT,                      -- same value on every member's copy of a shared habit
   status TEXT NOT NULL DEFAULT 'active', -- active | pending (shared-habit invitation not yet accepted)
