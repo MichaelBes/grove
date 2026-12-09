@@ -1,0 +1,145 @@
+# Grove — update instructions (for an AI assistant)
+
+This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.1.0.**
+
+Work through it top to bottom:
+
+1. **Step 0** checks that the original setup (version 1.0.0, from `DEPLOY_INSTRUCTIONS.md`) is fully done, and fixes anything missing.
+2. **Then apply each update in order**, skipping any that are already live. Each update says how to tell.
+
+Never redo a step whose check already passes. If nothing is deployed yet at all, follow `DEPLOY_INSTRUCTIONS.md` instead: this package already contains the latest version, so you can skip every update below afterwards.
+
+The ground rules from `DEPLOY_INSTRUCTIONS.md` still apply: touch only Grove's own resources (`michaelbes/grove`, worker `grove-api`, database `grove-db`), never commit the private VAPID key, and ask Michael before anything that costs money or that you'd have to delete.
+
+---
+
+## Two files you must never overwrite
+
+The zip contains **placeholder** copies of these two files. The live repo has the real values. When copying files from the zip into the repo, **always skip them**:
+
+| File | Holds | Placeholder in the zip |
+|---|---|---|
+| `docs/config.js` | The live API address | `REPLACE_WITH_WORKER_URL` |
+| `worker/wrangler.toml` | Database id, VAPID public key, allowed sites | `REPLACE_WITH_…` |
+
+After copying, `git diff docs/config.js worker/wrangler.toml` must show **no changes**. If it does, run `git checkout -- docs/config.js worker/wrangler.toml` to restore them.
+
+---
+
+## Find out what's live
+
+Replace `API` with the Worker address (it's in `docs/config.js` in the repo):
+```bash
+curl -s https://API/api/health
+# 1.0.0 → {"ok":true,"app":"grove-api"}                     (no "version")
+# 1.1.0 → {"ok":true,"app":"grove-api","version":"1.1.0"}
+
+curl -s https://michaelbes.github.io/grove/version.json
+# 1.0.0 → 404 page
+# 1.1.0 → {"version":"1.1.0"}
+```
+
+---
+
+## Step 0 — Check the original setup (1.0.0)
+
+Run each check. If one fails, do the section of `DEPLOY_INSTRUCTIONS.md` named in the last column, then come back.
+
+| # | Check | Pass looks like | If it fails, do |
+|---|---|---|---|
+| 0.1 | `gh repo view michaelbes/grove` | Repo exists | Section C1, C3 |
+| 0.2 | `curl -s -o /dev/null -w "%{http_code}" https://michaelbes.github.io/grove/` | `200` | Section C4 |
+| 0.3 | `curl -s https://michaelbes.github.io/grove/config.js` | Shows a real `https://grove-api…workers.dev` URL, not `REPLACE_…` | Section C2, then push |
+| 0.4 | `curl -s https://API/api/health` | `"ok":true` | Section B1–B5 |
+| 0.5 | In `worker/`: `npx wrangler d1 execute grove-db --remote --command "SELECT name FROM sqlite_master WHERE type='table'"` | Lists `users, gardens, habits, checkins, push_subs, events` | Section B3 |
+| 0.6 | `curl -s https://API/api/config` | `vapidPublicKey` is a long string, not `null` | Section B4, then redeploy |
+| 0.7 | In `worker/`: `npx wrangler secret list` | Includes `VAPID_PRIVATE_KEY` | Section B5 (secret step). Use the **same** key pair Michael already has if one exists. Only generate new keys if none were ever created. |
+| 0.8 | `curl -s -D - -o /dev/null -H "Origin: https://michaelbes.github.io" https://API/api/health \| grep -i access-control-allow-origin` | `https://michaelbes.github.io` | Section B5 (`ALLOWED_ORIGINS`), redeploy |
+
+When all eight pass, 1.0.0 is complete. Continue to the updates.
+
+---
+
+## Update 1.1.0 — Forest garden (December 2026)
+
+**Already done if** `/api/health` shows `"version":"1.1.0"` **and** `version.json` shows `1.1.0`. If only one of them does, do just the half that's missing: step 3 for the API, steps 4–5 for the app.
+
+**What changes:**
+- The Garden tab becomes an illustrated forest scene where everyone's trees stand together, with the shared tree in the middle. It shows a day sky, or moon, stars and fireflies in the evening.
+- Flowers at each tree's base show habits done today.
+- Tapping a tree opens a details sheet: stage, streak, growth, today's habits with check-in times, and **Nudge** / **Send a cheer** buttons.
+- New **cheers**: up to 3 per friend per day, sent as a push notification.
+- The API now reports its version and sends check-in times.
+
+**Not changing:** database tables (no migration), secrets, `config.js`, `wrangler.toml`, icons, manifest.
+
+**Files in this update** (copy from the zip into the same paths in the repo):
+
+| File | Change |
+|---|---|
+| `worker/src/index.js` | Cheers endpoint, check-in times, version number |
+| `docs/app.js` | Forest garden, tree details sheet, cheers |
+| `docs/styles.css` | Forest and sheet styles (added at the end) |
+| `docs/index.html` | Cache version `?v=1` → `?v=2` |
+| `docs/sw.js` | Cache name `grove-v1` → `grove-v2` |
+| `docs/version.json` | **New file**: `{"version":"1.1.0"}` |
+| `UPDATE_INSTRUCTIONS.md`, `CHANGELOG.md` | **New files** (this guide and the change log) |
+| `DEPLOY_INSTRUCTIONS.md`, `README.md` | Small notes pointing to this file |
+
+### Steps
+
+1. **Get the repo up to date** locally:
+   ```bash
+   gh repo clone michaelbes/grove    # or, in an existing clone: git pull
+   cd grove
+   ```
+2. **Copy the files** listed above from the unzipped package into the repo. **Skip `docs/config.js` and `worker/wrangler.toml`.** Then check:
+   ```bash
+   git status                                     # only the files in the table should be modified/new
+   git diff --stat docs/config.js worker/wrangler.toml   # must print nothing
+   ```
+3. **Deploy the API first.** The new API still works with the old app, so this order means nothing breaks in between.
+   ```bash
+   cd worker
+   npm install
+   npx wrangler deploy
+   curl -s https://API/api/health                 # → "version":"1.1.0"
+   cd ..
+   ```
+4. **Publish the app:**
+   ```bash
+   git add -A
+   git status        # must NOT list node_modules, .wrangler or .dev.vars
+   git commit -m "Grove 1.1.0: forest garden, cheers"
+   git push
+   ```
+   Wait 1–3 minutes for Pages, then:
+   ```bash
+   curl -s https://michaelbes.github.io/grove/version.json   # → {"version":"1.1.0"}
+   ```
+5. **Test:**
+   - Open the site and go to **Garden**. It should show the forest scene, not cards. If it still shows cards, reload twice: the service worker swaps to the new cache on the second load.
+   - Tap a tree: the details sheet should slide up. Tap the shared tree: it should list each member and the shared habits.
+   - Run check 0.8 again to confirm CORS still passes.
+   - Run `npx wrangler tail` in `worker/` while tapping around. There should be no errors.
+6. **Tell Michael:**
+   > Grove 1.1.0 is live: the Garden is now a forest. Tap any tree to see how that person is doing, nudge them, or send a cheer. On your phone, close and reopen Grove (maybe twice) to get the new version.
+
+---
+
+## How future updates will look
+
+Each new version adds a section **above this line** in the same format:
+
+- what's already done if
+- what changes
+- the file list
+- steps
+- tests
+- a message for Michael
+
+Versions are applied oldest first. Every update:
+- bumps `VERSION` in `worker/src/index.js` and `docs/version.json`
+- bumps the `?v=` numbers in `docs/index.html` and `docs/sw.js`, plus the `CACHE` name in `sw.js`
+- never overwrites `docs/config.js` or `worker/wrangler.toml` (changes to those are described as edits instead)
+- lists any database change as an explicit `wrangler d1 execute … --remote` command

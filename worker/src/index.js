@@ -4,7 +4,7 @@
 import { sendPush, bytesToB64u } from './webpush.js';
 
 // ---------- tree rules ----------
-export const STAGES = [
+const STAGES = [
   { key: 'seed', name: 'Seed', at: 0 },
   { key: 'sprout', name: 'Sprout', at: 3 },
   { key: 'sapling', name: 'Sapling', at: 7 },
@@ -15,6 +15,7 @@ const FREQS = ['daily', 'weekdays', 'weekly3'];
 const NUDGES_PER_DAY = 2; // per recipient, across the whole garden
 const CHEERS_PER_DAY = 3; // per recipient, across the whole garden
 const NUDGE_EARLIEST = '12:00'; // no nudges in the morning, in the recipient's time zone
+const VERSION = '1.1.0';
 const DEFAULT_TZ = 'America/Chicago';
 
 export function stageFor(gp) {
@@ -211,7 +212,7 @@ async function computeFor(env, users) {
   const ids = users.map((u) => u.id);
   const qs = ids.map(() => '?').join(',');
   const habits = (await env.DB.prepare(`SELECT * FROM habits WHERE user_id IN (${qs}) ORDER BY created_at`).bind(...ids).all()).results;
-  const checks = (await env.DB.prepare(`SELECT habit_id, user_id, day FROM checkins WHERE user_id IN (${qs})`).bind(...ids).all()).results;
+  const checks = (await env.DB.prepare(`SELECT habit_id, user_id, day, created_at FROM checkins WHERE user_id IN (${qs})`).bind(...ids).all()).results;
   return users.map((u) => {
     const { day: today, time } = localNow(u.tz);
     const hs = habits.filter((h) => h.user_id === u.id && h.status !== 'pending');
@@ -219,10 +220,13 @@ async function computeFor(env, users) {
     const doneSet = new Set(mine.map((c) => c.habit_id + '|' + c.day));
     const result = computeUser(hs, doneSet, today, time);
     const ws = weekStart(today);
+    const doneAt = {};
+    mine.forEach((c) => { if (c.day === today && c.created_at) doneAt[c.habit_id] = localNow(u.tz, new Date(c.created_at)).time; });
     const list = hs.filter((h) => !h.archived_day || h.archived_day > today).map((h) => ({
       id: h.id, name: h.name, icon: h.icon, freq: h.freq, dueTime: h.due_time, sharedKey: h.shared_key,
       requiredToday: requiredOn(h, today),
       doneToday: doneSet.has(h.id + '|' + today),
+      doneAt: doneAt[h.id] || null,
       weekCount: h.freq === 'weekly3' ? mine.filter((c) => c.habit_id === h.id && c.day >= ws && c.day <= today).length : null,
     }));
     return { user: u, today, time, habits: list, result };
@@ -249,7 +253,7 @@ async function buildState(env, me) {
         tree: c.result.tree, health: c.result.health, streak: c.result.streak, today: c.result.today,
         // Only shared habits are visible to the garden. Personal habit
         // names never leave the owner's account.
-        habits: c.habits.filter((h) => h.sharedKey).map((h) => ({ name: h.name, sharedKey: h.sharedKey, requiredToday: h.requiredToday, doneToday: h.doneToday })),
+        habits: c.habits.filter((h) => h.sharedKey).map((h) => ({ name: h.name, sharedKey: h.sharedKey, freq: h.freq, dueTime: h.dueTime, requiredToday: h.requiredToday, doneToday: h.doneToday, doneAt: h.doneAt, weekCount: h.weekCount })),
         nudgesLeft: Math.max(0, NUDGES_PER_DAY - ((nudges.find((n) => n.ref === c.user.id) || {}).n || 0)),
         cheersLeft: Math.max(0, CHEERS_PER_DAY - ((cheers.find((n) => n.ref === c.user.id) || {}).n || 0)),
       })),
@@ -297,7 +301,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/\/+$/, '');
   const m = req.method;
 
-  if (m === 'GET' && (path === '/api/health' || path === '')) return { ok: true, app: 'grove-api' };
+  if (m === 'GET' && (path === '/api/health' || path === '')) return { ok: true, app: 'grove-api', version: VERSION };
   if (m === 'GET' && path === '/api/config') return { vapidPublicKey: env.VAPID_PUBLIC_KEY || null };
 
   if (m === 'POST' && path === '/api/signup') {

@@ -21,7 +21,7 @@ const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZon
 let token = LS.get('token', null);
 let S = null;                 // latest state from the server
 let view = (location.hash || '#tree').slice(1);
-let ui = { addTab: 'suggested', draft: null, onboardStep: 'name', busy: false, justSignedUp: false, transferCode: null, adminCode: null };
+let ui = { addTab: 'suggested', draft: null, onboardStep: 'name', busy: false, justSignedUp: false, transferCode: null, adminCode: null, sel: null };
 
 function toast(msg, ms = 2600) {
   const t = $('#toast');
@@ -99,7 +99,7 @@ const TRUNK = {
   full: '<path d="M100 156 C100 126 97 100 100 70" stroke="#7A5A3A" stroke-width="13" stroke-linecap="round" fill="none"/><path d="M100 116 C82 106 70 98 60 86M100 106 C118 96 130 88 140 78M99 92 C90 84 84 74 82 64" stroke="#7A5A3A" stroke-width="6" stroke-linecap="round" fill="none"/>',
 };
 
-function treeSVG(stage, health = 'healthy', cls = '') {
+function treeParts(stage, health = 'healthy', groundColor) {
   const p = PAL[health] || PAL.healthy;
   const wilt = health === 'wilting' || health === 'dropping';
   let inner = '';
@@ -120,12 +120,15 @@ function treeSVG(stage, health = 'healthy', cls = '') {
       inner += [[78, 48], [124, 62], [100, 30], [60, 82], [146, 92]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="#E08A2E"/>`).join('');
     }
   }
-  const ground = `<ellipse cx="100" cy="156" rx="${stage === 'seed' ? 50 : stage === 'sprout' ? 56 : 76}" ry="10" fill="${GROUND[health] || GROUND.healthy}"/>`;
+  const ground = `<ellipse cx="100" cy="156" rx="${stage === 'seed' ? 50 : stage === 'sprout' ? 56 : 76}" ry="10" fill="${groundColor || GROUND[health] || GROUND.healthy}"/>`;
   const fallen = wilt ? `<ellipse cx="56" cy="152" rx="8" ry="4" fill="#C98A3A"/><ellipse cx="148" cy="154" rx="7" ry="3.5" fill="#B8762E"/>${health === 'dropping' ? '<ellipse cx="72" cy="158" rx="6" ry="3" fill="#C98A3A"/><ellipse cx="128" cy="159" rx="6" ry="3" fill="#B8762E"/>' : ''}` : '';
   const falling = wilt && stage !== 'seed'
     ? `<ellipse class="leaf" cx="96" cy="96" rx="6" ry="3" fill="#C98A3A" style="animation-delay:.4s"/><ellipse class="leaf" cx="138" cy="104" rx="5" ry="2.5" fill="#B8762E" style="animation-delay:1.8s;animation-duration:3.8s"/><ellipse class="leaf" cx="118" cy="86" rx="5" ry="2.5" fill="#C99A45" style="animation-delay:3s;animation-duration:4.2s"/>`
     : '';
-  return `<svg class="${cls}" viewBox="0 0 200 170" aria-hidden="true">${ground}${fallen}<g class="${wilt ? 'droop' : 'sway'}"><g class="gpuff">${inner}</g></g>${falling}</svg>`;
+  return `${ground}${fallen}<g class="${wilt ? 'droop' : 'sway'}"><g class="gpuff">${inner}</g></g>${falling}`;
+}
+function treeSVG(stage, health = 'healthy', cls = '') {
+  return `<svg class="${cls}" viewBox="0 0 200 170" aria-hidden="true">${treeParts(stage, health)}</svg>`;
 }
 
 const STAR = '<svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" fill="#E0B23A"/></svg>';
@@ -280,10 +283,145 @@ function renderTree() {
 }
 
 function memberStatus(m) {
-  if (m.today.total === 0) return ['No habits yet', ''];
-  if (m.today.complete) return [`${m.today.done} of ${m.today.total} today`, `${m.tree.name} · ${m.streak}-day streak`];
-  const sub = m.health === 'wilting' ? 'Wilting — missed a day' : m.health === 'dropping' ? 'Dropping leaves' : m.health === 'thirsty' ? 'Getting thirsty' : `${m.tree.name} · ${m.streak}-day streak`;
-  return [`${m.today.done} of ${m.today.total} today`, sub];
+  if (m.today.total === 0) return 'No habits yet';
+  if (m.today.complete) return 'All done today';
+  if (m.health === 'wilting') return 'Wilting — missed a day';
+  if (m.health === 'dropping') return 'Dropping leaves';
+  if (m.health === 'thirsty') return 'Getting thirsty';
+  return `${m.today.done} of ${m.today.total} today`;
+}
+
+// ---------- forest garden ----------
+const SLOTS = [[88, 430, 0.78], [302, 440, 0.74], [196, 508, 0.72], [44, 520, 0.6], [348, 522, 0.6], [124, 566, 0.6], [270, 570, 0.6], [196, 590, 0.52]];
+const SHARED_SPOT = [195, 318, 1.05];
+const isNight = () => { const h = new Date().getHours(); return h >= 19 || h < 6; };
+const FLOWER_SPOTS = [[52, 160], [148, 160], [70, 167], [130, 167], [36, 165], [164, 165]];
+const BLOOMS = ['#F2B8C6', '#FFFFFF', '#B9D7F2', '#F2B8C6', '#FFFFFF', '#B9D7F2'];
+
+function forestPalette(night) {
+  return night ? {
+    sky: '#1E2B44', far: '#2B4744', mid: '#30554A', ground: '#3A6550', bush: '#24403B', stone: '#5E7568', shadow: '#2E5242',
+    ink: '#F1F5EF', sub: '#C7D4CA', chip: 'rgba(255,255,255,.14)', tag: 'rgba(23,34,27,.82)', tagInk: '#F1F5EF',
+  } : {
+    sky: '#DCEBEF', far: '#C4DDBE', mid: '#ADD0A2', ground: '#9CC690', bush: '#A6CB9B', stone: '#E9E1CC', shadow: '#86B37A',
+    ink: '#1E2A22', sub: '#45544A', chip: 'rgba(255,255,255,.75)', tag: 'rgba(255,255,255,.92)', tagInk: '#1E2A22',
+  };
+}
+
+function placedMembers(g) {
+  const ms = [...g.members].sort((a, b) => (b.isMe - a.isMe));
+  return ms.slice(0, SLOTS.length).map((m, i) => ({ m, x: SLOTS[i][0], y: SLOTS[i][1], s: SLOTS[i][2] }));
+}
+
+function forestScene(g, night) {
+  const c = forestPalette(night);
+  const sh = g.shared;
+  const placed = placedMembers(g);
+  const pos = (x, y, s) => `translate(${(x - 100 * s).toFixed(1)},${(y - 156 * s).toFixed(1)}) scale(${s})`;
+  let svg = `<rect width="390" height="600" fill="${c.sky}"/>`;
+  if (night) {
+    svg += [[24, 60], [70, 96], [120, 40], [160, 80], [210, 52], [250, 100], [34, 140], [110, 130], [200, 140], [262, 30], [372, 70], [350, 160]]
+      .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="1.6" fill="#F3EBC8" opacity="${i % 3 ? 0.6 : 1}"/>`).join('');
+    svg += `<circle cx="326" cy="138" r="26" fill="#F3EBC8"/><circle cx="314" cy="128" r="24" fill="${c.sky}"/>`;
+  } else {
+    svg += `<circle cx="326" cy="142" r="30" fill="#F6D98A"/><g class="cloud"><rect x="40" y="150" width="70" height="22" rx="11" fill="#fff" opacity=".85"/><rect x="54" y="138" width="40" height="22" rx="11" fill="#fff" opacity=".85"/></g>`;
+  }
+  svg += `<path d="M0 250 Q 100 196 200 238 T 390 218 V600 H0Z" fill="${c.far}"/>
+    <circle cx="40" cy="236" r="16" fill="${c.bush}"/><circle cx="62" cy="232" r="12" fill="${c.bush}"/><circle cx="352" cy="214" r="15" fill="${c.bush}"/><circle cx="372" cy="220" r="11" fill="${c.bush}"/>
+    <path d="M0 300 Q 120 256 232 298 T 390 288 V600 H0Z" fill="${c.mid}"/>
+    <path d="M0 360 Q 195 326 390 360 V600 H0Z" fill="${c.ground}"/>
+    <ellipse cx="150" cy="392" rx="9" ry="3.5" fill="${c.stone}"/><ellipse cx="236" cy="396" rx="10" ry="4" fill="${c.stone}"/>`;
+  if (ui.sel) {
+    const p = ui.sel === 'shared' ? { x: SHARED_SPOT[0], y: SHARED_SPOT[1], w: 90 } : (() => { const f = placed.find((q) => q.m.id === ui.sel); return f ? { x: f.x, y: f.y, w: 52 * f.s / 0.74 } : null; })();
+    if (p) svg += `<ellipse class="ring" cx="${p.x}" cy="${p.y}" rx="${p.w.toFixed(0)}" ry="11" fill="none" stroke="#fff" stroke-width="3"/>`;
+  }
+  svg += `<g transform="${pos(...SHARED_SPOT)}">${treeParts(sh.tree.key, sh.health, c.shadow)}</g>`;
+  // Draw back to front so nearer trees overlap farther ones.
+  [...placed].sort((a, b) => a.y - b.y).forEach(({ m, x, y, s }) => {
+    const health = m.today.complete ? 'healthy' : m.health;
+    const total = Math.min(FLOWER_SPOTS.length, m.today.total);
+    const flowers = FLOWER_SPOTS.slice(0, total).map(([fx, fy], i) => i < m.today.done
+      ? `<circle cx="${fx}" cy="${fy}" r="6" fill="${BLOOMS[i]}"/><circle cx="${fx}" cy="${fy}" r="2.5" fill="#E0B23A"/>`
+      : `<circle cx="${fx}" cy="${fy + 3}" r="4" fill="#9AA58F"/>`).join('');
+    const flies = night && m.today.complete
+      ? [[60, 60], [140, 70], [100, 30]].map(([fx, fy], i) => `<circle class="fly" cx="${fx}" cy="${fy}" r="4" fill="#F6E27A" style="animation-delay:${(i * 0.6).toFixed(1)}s"/>`).join('')
+      : '';
+    svg += `<g transform="${pos(x, y, s)}">${treeParts(m.tree.key, health, health === 'wilting' || health === 'dropping' ? (night ? '#4E5A3E' : '#B9B27C') : c.shadow)}${flowers}${flies}</g>`;
+  });
+  const pct = (v, of) => `${(v / of * 100).toFixed(2)}%`;
+  const dot = (m) => m.today.total === 0 ? '#9AA58F' : m.today.complete ? '#2F9D5F' : '#D9822B';
+  const tags = placed.map(({ m, x, y }) => `<span class="ftag" style="left:${pct(x, 390)};top:${pct(y + 12, 600)};background:${c.tag};color:${c.tagInk}"><i style="background:${dot(m)}"></i>${m.isMe ? 'You' : esc(m.name)}</span>`).join('')
+    + `<span class="ftag" style="left:${pct(SHARED_SPOT[0], 390)};top:${pct(SHARED_SPOT[1] + 16, 600)};background:${c.tag};color:${c.tagInk}">Shared tree · ${esc(sh.tree.name)}</span>`;
+  const hit = (id, x, y, w, h, label) => `<button class="fhit" data-sel="${id}" aria-label="${esc(label)}" style="left:${pct(x - w / 2, 390)};top:${pct(y - h, 600)};width:${pct(w, 390)};height:${pct(h + 14, 600)}"></button>`;
+  const hits = hit('shared', SHARED_SPOT[0], SHARED_SPOT[1], 190, 190, 'Shared tree details')
+    + placed.map(({ m, x, y, s }) => hit(m.id, x, y, 170 * s, 160 * s, `${m.isMe ? 'Your' : m.name + '’s'} tree details`)).join('');
+  const done = g.members.filter((m) => m.today.complete).length;
+  return `<div class="forest">
+    <svg viewBox="0 0 390 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${svg}</svg>
+    <div class="fhead"><div><div class="sm" style="color:${c.sub}">${night ? 'Evening · ' : ''}${g.members.length} growing together</div><h1 style="color:${c.ink}">${esc(g.name)}</h1></div>
+      <div class="fchip" style="background:${c.chip};color:${c.ink}">${sh.streak} day${sh.streak === 1 ? '' : 's'}<br>together</div></div>
+    ${tags}${hits}
+  </div>
+  <div class="page" style="padding-top:16px">
+    <div class="row-between"><h2>Today in the garden</h2><div class="sm">${done} of ${g.members.length} done</div></div>
+    <div class="fsum">${g.members.map((m) => `<button class="fpill ${!m.today.complete && m.today.total ? 'warn' : ''}" data-sel="${m.id}"><b>${m.isMe ? 'You' : esc(m.name)}</b> · ${esc(memberStatus(m))}</button>`).join('')}</div>
+    <div class="hint" style="text-align:center;margin-top:10px">Tap any tree to see how they’re doing</div>
+    ${g.members.length < 2 ? `<div class="banner">Invite a friend so your garden can grow. Share the code below.</div>` : ''}
+    <div class="section card" style="text-align:center">
+      <div class="sm">Invite code</div><div class="code">${esc(g.inviteCode)}</div>
+      <div class="hint" style="margin-bottom:10px">Friends enter this in Grove → Garden → Join a garden.</div>
+      <button class="btn ghost small" data-act="share-invite">Share invite</button>
+    </div>
+  </div>`;
+}
+
+function sheetFor(g) {
+  if (!ui.sel) return '';
+  const check = '<span class="sk done">' + ICON.check.replace('width="16" height="16"', 'width="12" height="12"') + '</span>';
+  const ring = '<span class="sk"></span>';
+  let title, stage, stats, rows, actions = '';
+  if (ui.sel === 'shared') {
+    const sh = g.shared;
+    const done = g.members.filter((m) => m.today.complete).length;
+    title = 'Shared tree';
+    stage = `${sh.tree.name} · grows as the garden shows up together`;
+    stats = [['Together', `${sh.streak} day${sh.streak === 1 ? '' : 's'}`], ['Today', `${done} of ${g.members.length}`], ['Next stage', `${Math.round(sh.tree.toNext * 10) / 10} growth`] ];
+    const keys = {};
+    g.members.forEach((m) => m.habits.forEach((h) => { if (h.sharedKey) (keys[h.sharedKey] = keys[h.sharedKey] || { name: h.name, who: [] }).who.push({ name: m.isMe ? 'You' : m.name, done: h.doneToday }); }));
+    rows = g.members.map((m) => `<div class="srow">${m.today.complete ? check : ring}<span class="sn">${m.isMe ? 'You' : esc(m.name)}</span><span class="sm">${m.today.done} of ${m.today.total}</span></div>`).join('')
+      + Object.values(keys).map((k) => `<div class="srow"><span class="tag">Shared</span><span class="sn">${esc(k.name)}<span class="sm" style="display:block">${k.who.map((w) => `${esc(w.name)} ${w.done ? '✓' : '—'}`).join(' · ')}</span></span></div>`).join('');
+  } else {
+    const m = g.members.find((x) => x.id === ui.sel);
+    if (!m) return '';
+    title = m.isMe ? 'You' : m.name;
+    const hl = m.today.complete ? '' : m.health === 'wilting' ? ' · wilting' : m.health === 'dropping' ? ' · dropping leaves' : m.health === 'thirsty' ? ' · getting thirsty' : '';
+    stage = `${m.tree.name}${hl}${!hl ? ` · ${Math.round(m.tree.toNext * 10) / 10} growth to ${m.tree.nextName}` : ''}`;
+    stats = [['Streak', m.streak ? `${m.streak} day${m.streak === 1 ? '' : 's'}` : 'Paused'], ['Today', `${m.today.done} of ${m.today.total}`], ['Growth', `${Math.round(m.tree.gp * 10) / 10}`]];
+    const hs = [...(m.isMe ? S.habits : m.habits)].sort((a, b) => b.requiredToday - a.requiredToday);
+    rows = hs.length ? hs.map((h) => {
+      const note = h.doneToday ? (h.doneAt ? fmtTime(h.doneAt) : 'done') : h.freq === 'weekly3' ? `${Math.min(3, h.weekCount || 0)} of 3 this week` : !h.requiredToday ? 'not today' : h.dueTime ? `due ${fmtTime(h.dueTime)}` : '';
+      return `<div class="srow">${h.doneToday ? check : ring}<span class="sn">${esc(h.name)}</span><span class="sm">${note}</span></div>`;
+    }).join('') + (m.isMe ? '' : '<div class="sm" style="margin-top:8px">Personal habits are private; shared habits show here.</div>') : '<div class="sm">' + (m.isMe ? 'No habits yet.' : 'No shared habits. Personal habits are private.') + '</div>';
+    if (m.isMe) actions = '<a class="btn" style="background:var(--card);color:var(--green-dk)" href="#tree">Open my tree</a>';
+    else {
+      const canNudge = m.today.total > 0 && !m.today.complete;
+      if (canNudge) actions += m.nudgesLeft > 0
+        ? `<button class="btn amber" data-nudge="${m.id}">${ICON.bell}<span>Nudge ${esc(m.name)} · ${m.nudgesLeft} left</span></button>`
+        : '<div class="hint" style="text-align:center">Nudges used for today.</div>';
+      actions += m.cheersLeft > 0
+        ? `<button class="btn ${canNudge ? 'ghost' : ''}" data-cheer="${m.id}" style="margin-top:8px">Send a cheer</button>`
+        : '<div class="hint" style="text-align:center;margin-top:8px">Cheers used for today.</div>';
+    }
+  }
+  return `<div class="sheet-back" data-act="close-sheet"></div>
+  <div class="sheet" role="dialog" aria-label="${esc(title)}">
+    <div class="grab"></div>
+    <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1"><div class="ofs" style="font-size:22px;font-weight:700">${esc(title)}</div><div class="sm" style="margin-top:2px">${esc(stage)}</div></div>
+      <button class="xbtn" data-act="close-sheet" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="stats">${stats.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
+    <div class="srows">${rows}</div>
+    ${actions ? `<div style="margin-top:14px">${actions}</div>` : ''}
+  </div>`;
 }
 
 function renderGarden() {
@@ -299,43 +437,8 @@ function renderGarden() {
         <button class="btn ghost" data-act="join-garden">Join</button></div>
     </div>`;
   }
-  const sh = g.shared;
-  const warnShared = sh.health !== 'healthy';
-  const cards = g.members.map((m) => {
-    const [st, sub] = memberStatus(m);
-    const warn = !m.today.complete && (m.health === 'wilting' || m.health === 'dropping' || m.health === 'thirsty');
-    const canNudge = !m.isMe && m.today.total > 0 && !m.today.complete;
-    return `<div class="member ${warn ? 'warn' : ''}">
-      <div class="mt">${treeSVG(m.tree.key, m.today.complete ? 'healthy' : m.health)}</div>
-      <div class="nm">${m.isMe ? 'You' : esc(m.name)}</div>
-      <div class="st">${st}</div><div class="sub">${esc(sub)}</div>
-      ${!m.isMe ? `<button class="btn" data-cheer="${m.id}" ${m.cheersLeft > 0 ? '' : 'disabled'}><span>Cheer</span></button>` : ''}
-      ${canNudge ? (m.nudgesLeft > 0
-        ? `<button class="btn amber" data-nudge="${m.id}">${ICON.bell}<span>Nudge</span></button><div class="sub" style="margin-top:4px">${m.nudgesLeft} nudge${m.nudgesLeft === 1 ? '' : 's'} left today</div>`
-        : '<div class="sub" style="margin-top:10px">Nudges used for today</div>') : ''}
-    </div>`;
-  }).join('');
-  // Shared habits: one row per shared habit, with each member's status.
-  const keys = {};
-  g.members.forEach((m) => m.habits.forEach((h) => { if (h.sharedKey) (keys[h.sharedKey] = keys[h.sharedKey] || { name: h.name, who: [] }).who.push({ name: m.isMe ? 'You' : m.name, done: h.doneToday }); }));
-  const sharedRows = Object.values(keys).map((k) => `<div class="card"><div class="tag" style="display:inline-block">SHARED HABIT</div>
-      <div style="font-size:15px;font-weight:600;margin-top:6px">${esc(k.name)}</div>
-      <div class="status-line">${k.who.map((w) => `<span class="${w.done ? 'ok' : 'no'}">${w.done ? '✓' : '◷'} ${esc(w.name)}${w.done ? '' : ' · not yet'}</span>`).join('')}</div></div>`).join('');
-  return `<div class="page"><div class="sm">${g.members.length} ${g.members.length === 1 ? 'person' : 'people'} growing together</div><h1>${esc(g.name)}</h1>${invitesBanner()}
-    <div class="shared-tree" style="${warnShared ? 'background:var(--amber-bg)' : ''}">
-      <div class="tw">${treeSVG(sh.tree.key, sh.health)}</div>
-      <div><div class="ofs" style="font-size:20px;font-weight:600">Shared tree · ${esc(sh.tree.name)}</div>
-      <div class="sm" style="margin-top:4px;line-height:1.4;color:var(--muted2)">${sh.streak} day${sh.streak === 1 ? '' : 's'} together. It only grows on days everyone checks in.${sh.allDoneToday ? ' Everyone’s done today!' : ''}</div></div>
-    </div>
-    ${g.members.length < 2 ? `<div class="banner">Invite a friend so your garden can grow. Share the code below.</div>` : ''}
-    <div class="members">${cards}</div>
-    ${sharedRows ? `<div class="section"><h2 style="margin-bottom:10px">Shared habits</h2><div class="list">${sharedRows}</div></div>` : ''}
-    <div class="section card" style="text-align:center">
-      <div class="sm">Invite code</div><div class="code">${esc(g.inviteCode)}</div>
-      <div class="hint" style="margin-bottom:10px">Friends enter this in Grove → Garden → Join a garden.</div>
-      <button class="btn ghost small" data-act="share-invite">Share invite</button>
-    </div>
-  </div>`;
+  if (ui.sel && ui.sel !== 'shared' && !g.members.some((m) => m.id === ui.sel)) ui.sel = null;
+  return (S.invites && S.invites.length ? `<div class="page" style="padding-bottom:0">${invitesBanner()}</div>` : '') + forestScene(g, isNight()) + sheetFor(g);
 }
 
 function renderAdd() {
@@ -443,6 +546,7 @@ function bind() {
   app.querySelectorAll('[data-cheer]').forEach((b) => (b.onclick = () => nudge(b.dataset.cheer, b, 'cheer')));
   app.querySelectorAll('[data-accept]').forEach((b) => (b.onclick = () => busy(b, async () => { S = await api('/habits/' + b.dataset.accept + '/accept', 'POST', {}); render(); toast('Joined. It counts starting today.'); })));
   app.querySelectorAll('[data-decline]').forEach((b) => (b.onclick = () => busy(b, async () => { S = await api('/habits/' + b.dataset.decline + '/decline', 'POST', {}); render(); toast('No problem — invitation declined.'); })));
+  app.querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => { ui.sel = ui.sel === b.dataset.sel ? null : b.dataset.sel; sound('tick'); render(); }));
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { ui.addTab = b.dataset.tab; if (b.dataset.tab === 'custom' && !ui.draft) ui.draft = null; render(); }));
   app.querySelectorAll('[data-preset]').forEach((b) => (b.onclick = () => {
     const p = Object.values(PRESETS).flat().find((x) => x.key === b.dataset.preset);
@@ -554,6 +658,7 @@ const ACTIONS = {
     const r = await api('/push/test', 'POST', {});
     toast(r.delivered ? 'Sent — it should arrive in a few seconds.' : 'Couldn’t deliver. Try turning notifications on again.');
   }),
+  'close-sheet': () => { ui.sel = null; render(); },
   'toggle-key': () => { LS.set('showKey', !LS.get('showKey', false)); render(); },
   'copy-key': async () => { try { await navigator.clipboard.writeText(token); toast('Sign-in key copied.'); } catch { toast('Couldn’t copy — tap Show and copy it by hand.'); } },
   'leave-garden': (b) => {
@@ -673,7 +778,7 @@ async function refresh(throwOnFail) {
   }
 }
 
-window.addEventListener('hashchange', () => { view = (location.hash || '#tree').slice(1); if (view !== 'add') { ui.addTab = 'suggested'; ui.draft = null; } render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { view = (location.hash || '#tree').slice(1); ui.sel = null; if (view !== 'add') { ui.addTab = 'suggested'; ui.draft = null; } render(); window.scrollTo(0, 0); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token) refresh(); });
 
 const params = new URLSearchParams(location.search);

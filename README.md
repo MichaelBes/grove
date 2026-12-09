@@ -5,14 +5,14 @@
 - Check off a habit → a watering can waters your tree, with a sound and a vibration on supported phones.
 - Keep it up → the tree grows: Seed → Sprout → Sapling → Young tree → Full tree, with a celebration at each stage.
 - Miss days → the tree wilts and drops leaves. Check in again to revive it.
-- Garden → a shared tree that only grows on days everyone checks in, plus nudges, reminders and "your friend finished today" notifications.
+- Garden → a forest where everyone's trees stand together. Tap a tree to see how a friend is doing, nudge them or send a cheer. The shared tree in the middle only grows on days everyone checks in.
 
 ## Structure
 
 - `docs/` is the web app: plain HTML/CSS/JS with no build step, served by GitHub Pages.
 - `worker/` is the API: a Cloudflare Worker with a D1 database, Web Push notifications and a 15-minute reminder cron.
 
-To deploy, follow **[DEPLOY_INSTRUCTIONS.md](DEPLOY_INSTRUCTIONS.md)**.
+First-time setup: **[DEPLOY_INSTRUCTIONS.md](DEPLOY_INSTRUCTIONS.md)**. Upgrading a live install: **[UPDATE_INSTRUCTIONS.md](UPDATE_INSTRUCTIONS.md)**. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Run it locally
 

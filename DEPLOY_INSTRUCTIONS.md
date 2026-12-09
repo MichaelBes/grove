@@ -1,5 +1,7 @@
 # Grove — deployment instructions (for an AI assistant)
 
+> **This package is version 1.1.0.** If Grove is already deployed (the site `michaelbes.github.io/grove` loads), use **`UPDATE_INSTRUCTIONS.md`** instead of this file. This file is for a first-time setup only.
+
 You are deploying **Grove**, a shared habit-tracker web app for Michael (GitHub: `michaelbes`).
 It has two parts:
 
@@ -30,7 +32,9 @@ Everything fits in the free tiers of GitHub and Cloudflare.
 
 ```
 grove/
-├── DEPLOY_INSTRUCTIONS.md      ← this file
+├── DEPLOY_INSTRUCTIONS.md      ← this file (first-time setup)
+├── UPDATE_INSTRUCTIONS.md      ← upgrading an existing deployment
+├── CHANGELOG.md
 ├── README.md                   ← overview for humans
 ├── .gitignore
 ├── docs/                       ← the web app (GitHub Pages serves this folder)
@@ -40,6 +44,7 @@ grove/
 │   ├── config.js               ← YOU EDIT: API_URL (step C2)
 │   ├── sw.js                   ← service worker: offline cache + push notifications
 │   ├── manifest.webmanifest    ← "Add to Home Screen" settings
+│   ├── version.json            ← which app version is live
 │   └── icons/                  ← app icons
 └── worker/                     ← the API (Cloudflare Worker)
     ├── wrangler.toml           ← YOU EDIT: database_id, VAPID_PUBLIC_KEY, ALLOWED_ORIGINS
@@ -132,7 +137,7 @@ npx wrangler secret put ADMIN_KEY
 Replace `API` with the URL from B5:
 ```bash
 curl https://API/api/health
-# → {"ok":true,"app":"grove-api"}
+# → {"ok":true,"app":"grove-api","version":"1.1.0"}
 
 curl https://API/api/config
 # → {"vapidPublicKey":"B..."}   (the same public key as in wrangler.toml, not null)
@@ -224,6 +229,7 @@ Send him something like:
 
 ## F. Updating the app later
 
+- Updates come with their own steps in `UPDATE_INSTRUCTIONS.md`. The general pattern:
 - **Front-end change** (anything in `docs/`): edit, then in `docs/index.html` bump `?v=1` → `?v=2` on `styles.css`, `config.js` and `app.js`. In `docs/sw.js`, bump `CACHE = 'grove-v1'` → `'grove-v2'` and the same `?v=` numbers in `SHELL`. Commit and push; Pages redeploys in about a minute. The service worker fetches from the network first, so phones pick it up the next time the app opens.
 - **API change** (anything in `worker/`): `cd worker && npx wrangler deploy`.
 - **Database change**: add `CREATE TABLE IF NOT EXISTS …` / `ALTER TABLE …` statements and run them with `npx wrangler d1 execute grove-db --remote --command "…"`. Never drop tables with user data.
