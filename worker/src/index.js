@@ -15,7 +15,7 @@ const FREQS = ['daily', 'weekdays', 'weekly3'];
 const NUDGES_PER_DAY = 2; // per recipient, across the whole garden
 const CHEERS_PER_DAY = 3; // per recipient, across the whole garden
 const NUDGE_EARLIEST = '12:00'; // no nudges in the morning, in the recipient's time zone
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const DEFAULT_TZ = 'America/Chicago';
 
 export function stageFor(gp) {
@@ -349,6 +349,38 @@ async function route(req, env, ctx) {
     if (!target) throw bad('No account with that name.');
     const code = await issueCode(env, target.id, 'admin', 24 * 3600 * 1000);
     return { code, name: target.name, expiresInHours: 24 };
+  }
+
+  // Admin account deletion: same ADMIN_KEY gate as recovery, plus the
+  // account name must be typed again as confirmation. Deletes the account
+  // and everything tied to it. If that empties a garden, the garden goes
+  // too, so its invite code cannot be reused.
+  if (m === 'POST' && path === '/api/admin/delete-account') {
+    if (!env.ADMIN_KEY || req.headers.get('X-Admin-Key') !== env.ADMIN_KEY) throw new HttpError(403, 'Admin key not accepted.');
+    const b = await body(req);
+    const name = cleanName(b.name, 40);
+    const confirmName = cleanName(b.confirmName, 40);
+    if (!name || confirmName.toLowerCase() !== name.toLowerCase()) throw bad('Type the account name again to confirm deletion.');
+    const matches = (await env.DB.prepare('SELECT id, name, garden_id FROM users WHERE lower(name) = lower(?)').bind(name).all()).results;
+    if (!matches.length) throw bad('No account with that name.');
+    if (matches.length > 1 && !b.userId) return { ambiguous: matches.map((x) => ({ id: x.id, name: x.name })) };
+    const target = b.userId ? matches.find((x) => x.id === b.userId) : matches[0];
+    if (!target) throw bad('No account with that name.');
+    const statements = [
+      env.DB.prepare('DELETE FROM checkins WHERE user_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM habits WHERE user_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM push_subs WHERE user_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM events WHERE user_id = ? OR ref = ?').bind(target.id, target.id),
+      env.DB.prepare('DELETE FROM users WHERE id = ?').bind(target.id),
+    ];
+    if (target.garden_id) {
+      const members = await env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE garden_id = ?').bind(target.garden_id).first();
+      if (members.n <= 1) statements.push(env.DB.prepare('DELETE FROM gardens WHERE id = ?').bind(target.garden_id));
+    }
+    await env.DB.batch(statements);
+    return { deleted: true, id: target.id, name: target.name };
   }
 
   const auth = req.headers.get('Authorization') || '';

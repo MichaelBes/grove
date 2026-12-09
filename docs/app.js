@@ -497,7 +497,10 @@ function renderMe() {
       <div class="field"><label class="f" for="adminname">Their name</label><input class="input" id="adminname" maxlength="40" placeholder="Name on their account"></div>
       <div class="field"><label class="f" for="adminkey">Admin key</label><input class="input" id="adminkey" type="password" autocomplete="off" placeholder="Admin key"></div>
       <button class="btn ghost" data-act="admin-code">Issue recovery code</button>
-      ${ui.adminCode ? `<div class="code" style="text-align:center">${esc(ui.adminCode)}</div><div class="hint" style="text-align:center">Give this to them privately. It works once and expires in 24 hours.</div>` : ''}</div>
+      ${ui.adminCode ? `<div class="code" style="text-align:center">${esc(ui.adminCode)}</div><div class="hint" style="text-align:center">Give this to them privately. It works once and expires in 24 hours.</div>` : ''}
+      <div class="hint" style="margin:16px 0 10px">To permanently delete an account, like a test account, type their name again below and use the same admin key. Their habits and history are removed too. This cannot be undone.</div>
+      <div class="field"><label class="f" for="adminconfirm">Type their name again to confirm</label><input class="input" id="adminconfirm" maxlength="40" autocomplete="off" placeholder="Name on their account"></div>
+      <button class="btn danger" data-act="admin-delete">Delete account permanently</button></div>
     ${S.garden ? `<div class="section"><h2 style="margin-bottom:10px">Garden</h2><button class="btn danger" data-act="leave-garden">Leave ${esc(S.garden.name)}</button></div>` : ''}
     <div class="section"><button class="btn ghost" data-act="sign-out">Sign out of this device</button></div>
   </div>`;
@@ -617,6 +620,27 @@ const ACTIONS = {
     if (!res.ok) throw new Error(j.error || 'That did not work.');
     if (j.ambiguous) throw new Error('More than one account has that name. Ask Muse to sort out which one.');
     ui.adminCode = j.code; render();
+  }),
+  'admin-delete': (b) => busy(b, async () => {
+    const name = ($('#adminname').value || '').trim();
+    const confirmName = ($('#adminconfirm').value || '').trim();
+    const key = ($('#adminkey').value || '').trim();
+    if (!name || !key) { toast('Enter their name and the admin key.'); return; }
+    if (confirmName.toLowerCase() !== name.toLowerCase()) { toast('Type their name again to confirm deletion.'); return; }
+    if (!confirm(`Permanently delete ${name} and all their Grove data? This cannot be undone.`)) return;
+    const res = await fetch(API + '/api/admin/delete-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+      body: JSON.stringify({ name, confirmName }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'That did not work.');
+    if (j.ambiguous) throw new Error('More than one account has that name. Ask Muse to sort out which one.');
+    ui.adminCode = null;
+    if (j.id === S.me.id) { signOut(false); toast('Your account was deleted.'); return; }
+    await refresh(true);
+    render();
+    toast(`${j.name} was deleted.`);
   }),
   'back-name': () => { ui.onboardStep = 'name'; render(); },
   'use-key': (b) => busy(b, async () => {
