@@ -9,7 +9,7 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "grove-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "1fb2e455-6c67-4d3b-ad30-be993d6c1352"
 
 # Checks every 15 minutes for reminders ("your tree is getting thirsty")
 # and partner alerts ("Michael hasn't checked in yet").
@@ -23,4 +23,4 @@ ALLOWED_ORIGINS = "https://michaelbes.github.io,http://localhost:8080"
 VAPID_SUBJECT = "mailto:michaelbeshara3@gmail.com"
 # Public half of the push key pair (safe to commit). The private half is a secret:
 #   npx wrangler secret put VAPID_PRIVATE_KEY
-VAPID_PUBLIC_KEY = "REPLACE_WITH_VAPID_PUBLIC_KEY"
+VAPID_PUBLIC_KEY = "BFzgMwzl1DtmEkpCAa7vi273qITCru6qDATDMDsxPDebyKBfzwBD4gBE5R1WUfMGdTacbBWovFV4KYvJ3nJTtGo"
