@@ -312,6 +312,7 @@ function forestPalette(night) {
 }
 
 function placedMembers(g) {
+  if (g.solo) return [{ m: g.members[0], x: 195, y: 446, s: 1.0 }];
   const ms = [...g.members].sort((a, b) => (b.isMe - a.isMe));
   return ms.slice(0, SLOTS.length).map((m, i) => ({ m, x: SLOTS[i][0], y: SLOTS[i][1], s: SLOTS[i][2] }));
 }
@@ -347,7 +348,7 @@ function forestScene(g, night) {
     const p = ui.sel === 'shared' ? { x: SHARED_SPOT[0], y: SHARED_SPOT[1], w: 90 } : (() => { const f = placed.find((q) => q.m.id === ui.sel); return f ? { x: f.x, y: f.y, w: 52 * f.s / 0.74 } : null; })();
     if (p) svg += `<ellipse class="ring" cx="${p.x}" cy="${p.y}" rx="${p.w.toFixed(0)}" ry="11" fill="none" stroke="#fff" stroke-width="3"/>`;
   }
-  svg += `<g transform="${pos(...SHARED_SPOT)}">${treeParts(sh.tree.key, sh.health, c.shadow)}</g>`;
+  if (!g.solo) svg += `<g transform="${pos(...SHARED_SPOT)}">${treeParts(sh.tree.key, sh.health, c.shadow)}</g>`;
   // Draw back to front so nearer trees overlap farther ones.
   [...placed].sort((a, b) => a.y - b.y).forEach(({ m, x, y, s }) => {
     const health = m.today.complete ? 'healthy' : m.health;
@@ -364,22 +365,29 @@ function forestScene(g, night) {
   const pctY = (v) => `${((v - VB_TOP) / VB_H * 100).toFixed(2)}%`;
   const dot = (m) => m.today.total === 0 ? '#9AA58F' : m.today.complete ? '#2F9D5F' : '#D9822B';
   const tags = placed.map(({ m, x, y }) => `<span class="ftag" style="left:${pct(x, 390)};top:${pctY(y + 12)};background:${c.tag};color:${c.tagInk}"><i style="background:${dot(m)}"></i>${m.isMe ? 'You' : esc(m.name)}</span>`).join('')
-    + `<span class="ftag" style="left:${pct(SHARED_SPOT[0], 390)};top:${pctY(SHARED_SPOT[1] + 16)};background:${c.tag};color:${c.tagInk}">Shared tree · ${esc(sh.tree.name)}</span>`;
+    + (g.solo ? '' : `<span class="ftag" style="left:${pct(SHARED_SPOT[0], 390)};top:${pctY(SHARED_SPOT[1] + 16)};background:${c.tag};color:${c.tagInk}">Shared tree · ${esc(sh.tree.name)}</span>`);
   const hit = (id, x, y, w, h, label) => `<button class="fhit" data-sel="${id}" aria-label="${esc(label)}" style="left:${pct(x - w / 2, 390)};top:${pctY(y - h)};width:${pct(w, 390)};height:${pct(h + 14, VB_H)}"></button>`;
-  const hits = hit('shared', SHARED_SPOT[0], SHARED_SPOT[1], 190, 190, 'Shared tree details')
+  const hits = (g.solo ? '' : hit('shared', SHARED_SPOT[0], SHARED_SPOT[1], 190, 190, 'Shared tree details'))
     + placed.map(({ m, x, y, s }) => hit(m.id, x, y, 170 * s, 160 * s, `${m.isMe ? 'Your' : m.name + '’s'} tree details`)).join('');
   const done = g.members.filter((m) => m.today.complete).length;
   return `<div class="ghead">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
-      <div style="min-width:0"><div class="sm">${night ? 'Evening · ' : ''}${g.members.length} growing together</div><h1>${esc(g.name)}</h1></div>
-      <div class="fchip">${sh.streak} day${sh.streak === 1 ? '' : 's'}<br>together</div></div>
+      <div style="min-width:0"><div class="sm">${night ? 'Evening · ' : ''}${g.solo ? 'Just you for now' : `${g.members.length} growing together`}</div><h1>${esc(g.name)}</h1></div>
+      ${g.solo ? `<div class="fchip">${S.streak}-day<br>streak</div>` : `<div class="fchip">${sh.streak} day${sh.streak === 1 ? '' : 's'}<br>together</div>`}</div>
     ${gardenBar(g)}
   </div>
   <div class="forest">
     <svg viewBox="0 ${VB_TOP} 390 ${VB_H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${svg}</svg>
     ${tags}${hits}
   </div>
-  <div class="page" style="padding-top:16px">
+  ${g.solo ? `<div class="page" style="padding-top:16px">
+    <div class="card" style="text-align:center;padding:18px">
+      <div class="ofs" style="font-size:20px;font-weight:600">Grow with friends</div>
+      <div class="hint" style="margin:6px 0 14px;font-size:14px">Start a garden and share its code, or join a friend’s. Your trees will grow side by side, with a shared tree in the middle that grows when everyone shows up.</div>
+      <button class="btn" data-act="new-garden">Start or join a garden</button>
+    </div>
+    <div class="hint" style="text-align:center;margin-top:10px">Tap your tree to see today’s habits</div>
+  </div>` : `<div class="page" style="padding-top:16px">
     <div class="row-between"><h2>Today in the garden</h2><div class="sm">${done} of ${g.members.length} done</div></div>
     <div class="fsum">${g.members.map((m) => `<button class="fpill ${!m.today.complete && m.today.total ? 'warn' : ''}" data-sel="${m.id}"><b>${m.isMe ? 'You' : esc(m.name)}</b> · ${esc(memberStatus(m))}</button>`).join('')}</div>
     <div class="hint" style="text-align:center;margin-top:10px">Tap any tree to see how they’re doing</div>
@@ -389,6 +397,7 @@ function forestScene(g, night) {
       <div class="hint" style="margin-bottom:10px">Friends enter this in Grove → Garden → Join a garden.</div>
       <button class="btn ghost small" data-act="share-invite">Share invite</button>
     </div>
+`}
   </div>`;
 }
 
@@ -443,8 +452,8 @@ function sheetFor(g) {
 
 function renderGarden() {
   const g = S.garden;
-  if (!g || ui.gardenForm) {
-    const back = g ? `<button class="link" data-act="close-garden-form">← Back to ${esc(g.name)}</button>` : '';
+  if (ui.gardenForm || (!g && ui.forceGardenForm)) {
+    const back = `<button class="link" data-act="close-garden-form">← Back to ${esc(g ? g.name : 'your garden')}</button>`;
     const full = (S.gardens || []).length >= (S.maxGardens || 5);
     return `<div class="page">${back}<div class="sm">Grow together</div><h1>${g ? 'Add a garden' : 'Your garden'}</h1>
       <div class="banner">${g ? `You can be in up to ${S.maxGardens || 5} gardens — for example one with a friend and one with family. Each garden has its own shared tree and its own shared habits; your personal tree is the same everywhere.` : 'A garden is where you and your friends keep each other accountable. Start one and share the code, or join with a friend’s code.'}</div>
@@ -456,6 +465,14 @@ function renderGarden() {
         <div class="field" style="margin-top:10px"><label class="f" for="gcode">Invite code</label><input class="input" id="gcode" placeholder="6 letters, e.g. ZAG3UZ" autocapitalize="characters" maxlength="8" value="${esc(LS.get('joinCode', ''))}"></div>
         <button class="btn ghost" data-act="join-garden">Join</button></div>
     </div>`;
+  }
+  if (!g) {
+    // Not in a garden yet: show your own tree in the forest instead of an empty page.
+    const me = { id: S.me.id, name: S.me.name, isMe: true, tree: S.tree, health: S.health, streak: S.streak, today: S.todayStatus,
+      habits: S.habits.map((h) => ({ ...h })), nudgesLeft: 0, cheersLeft: 0 };
+    const solo = { solo: true, id: null, name: 'Your garden', members: [me], shared: { tree: S.tree, health: S.health, streak: 0 } };
+    if (ui.sel && ui.sel !== me.id) ui.sel = null;
+    return (S.invites && S.invites.length ? `<div class="page" style="padding-bottom:0">${invitesBanner()}</div>` : '') + forestScene(solo, isNight()) + sheetFor(solo);
   }
   if (ui.sel && ui.sel !== 'shared' && !g.members.some((m) => m.id === ui.sel)) ui.sel = null;
   return (S.invites && S.invites.length ? `<div class="page" style="padding-bottom:0">${invitesBanner()}</div>` : '') + forestScene(g, isNight()) + sheetFor(g);
@@ -501,7 +518,21 @@ function renderMe() {
   else if (perm === 'denied') notif = '<div class="hint">Notifications are blocked. Turn them on in your phone’s Settings → Notifications → Grove.</div>';
   else if (S.me.pushDevices > 0 && perm === 'granted') notif = `<div class="hint" style="margin-bottom:10px">Notifications are on for ${S.me.pushDevices} device${S.me.pushDevices === 1 ? '' : 's'}.</div><button class="btn ghost small" data-act="test-push">Send a test notification</button>`;
   else notif = '<button class="btn" data-act="enable-push">Turn on notifications</button><div class="hint">For reminders, nudges, and when friends finish their day.</div>';
-  const habits = S.habits.map((h) => `<div class="habit" style="padding-left:14px"><div class="t"><div class="n">${esc(h.name)}</div><div class="s">${freqLabel(h.freq)}${h.dueTime ? ' · by ' + fmtTime(h.dueTime) : ''}${h.sharedKey ? ' · shared' : ''}</div></div><button class="btn danger small" data-del="${h.id}" aria-label="Remove ${esc(h.name)}">Remove</button></div>`).join('');
+  const gname = (id) => ((S.gardens || []).find((x) => x.id === id) || {}).name;
+  const habits = S.habits.map((h) => {
+    const sharing = ui.shareHabit === h.id;
+    const shareBtn = h.sharedKey
+      ? `<button class="btn ghost small" data-unshare="${h.id}" aria-label="Stop sharing ${esc(h.name)}">Stop sharing</button>`
+      : (S.gardens || []).length ? `<button class="btn ghost small" data-share="${h.id}" aria-label="Share ${esc(h.name)} with a garden">Share</button>` : '';
+    return `<div class="card" style="padding:12px 14px">
+      <div class="row-between" style="align-items:center"><div style="min-width:0"><div style="font-size:15px;font-weight:600">${esc(h.name)}</div>
+        <div class="sm">${freqLabel(h.freq)}${h.dueTime ? ' · by ' + fmtTime(h.dueTime) : ''}${h.sharedKey ? ` · shared${gname(h.gardenId) ? ' with ' + esc(gname(h.gardenId)) : ''}` : ''}</div></div></div>
+      ${sharing ? `<div style="margin-top:10px">${S.gardens.length > 1 ? `<label class="f" for="sharegarden">Share with</label><select class="input" id="sharegarden">${S.gardens.map((x) => `<option value="${x.id}" ${x.id === ui.gid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<div class="hint" style="margin:0 0 4px">Share with ${esc(S.gardens[0].name)}?</div>`}
+        <div class="hint">Everyone there gets an invitation to join. Your history with this habit is kept.</div>
+        <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" data-share-confirm="${h.id}">Share habit</button><button class="btn ghost small" data-share-cancel="1">Cancel</button></div></div>`
+      : `<div style="display:flex;gap:8px;margin-top:10px">${shareBtn}<button class="btn danger small" data-del="${h.id}" aria-label="Remove ${esc(h.name)}">Remove</button></div>`}
+    </div>`;
+  }).join('');
   return `<div class="page"><div class="sm">Settings</div><h1>You</h1>
     <div class="section"><label class="f" for="myname">Your name</label>
       <div style="display:flex;gap:8px"><input class="input" id="myname" maxlength="40" value="${esc(S.me.name)}"><button class="btn small ghost" data-act="save-name">Save</button></div></div>
@@ -583,6 +614,20 @@ function bind() {
   app.querySelectorAll('[data-freq]').forEach((b) => (b.onclick = () => { syncDraft(); ui.draft.freq = b.dataset.freq === 'weekly' ? `weekly${perWeek(ui.draft.freq) || 3}` : b.dataset.freq; render(); }));
   app.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = () => { syncDraft(); const n = Math.max(1, Math.min(6, (perWeek(ui.draft.freq) || 3) + Number(b.dataset.pw))); ui.draft.freq = `weekly${n}`; render(); }));
   app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => removeHabit(b.dataset.del)));
+  app.querySelectorAll('[data-share]').forEach((b) => (b.onclick = () => { ui.shareHabit = b.dataset.share; render(); }));
+  app.querySelectorAll('[data-share-cancel]').forEach((b) => (b.onclick = () => { ui.shareHabit = null; render(); }));
+  app.querySelectorAll('[data-share-confirm]').forEach((b) => (b.onclick = () => busy(b, async () => {
+    const sel = $('#sharegarden');
+    const gid = sel ? sel.value : S.gardens[0].id;
+    S = await api(`/habits/${b.dataset.shareConfirm}/share`, 'POST', { gardenId: gid });
+    ui.shareHabit = null; render(); sound('plink');
+    toast(`Shared with ${(S.gardens.find((x) => x.id === gid) || {}).name || 'your garden'}. Everyone there got an invitation.`);
+  })));
+  app.querySelectorAll('[data-unshare]').forEach((b) => (b.onclick = () => {
+    const h = S.habits.find((x) => x.id === b.dataset.unshare);
+    if (!h || !confirm(`Stop sharing “${h.name}”? It becomes a personal habit again; your history is kept. Friends who joined keep their own copy.`)) return;
+    busy(b, async () => { S = await api(`/habits/${h.id}/unshare`, 'POST', {}); render(); toast('It’s a personal habit again.'); });
+  }));
   const rem = $('#hremind'); if (rem) rem.onchange = () => { syncDraft(); render(); };
   const hsh = $('#hshared'); if (hsh) hsh.onchange = () => { syncDraft(); render(); };
   const ss = $('#soundsw'); if (ss) ss.onchange = () => { LS.set('sound', ss.checked); if (ss.checked) sound('plink'); };
@@ -726,7 +771,7 @@ const ACTIONS = {
   'toggle-key': () => { LS.set('showKey', !LS.get('showKey', false)); render(); },
   'copy-key': async () => { try { await navigator.clipboard.writeText(token); toast('Sign-in key copied.'); } catch { toast('Couldn’t copy — tap Show and copy it by hand.'); } },
   'new-garden': () => { ui.gardenForm = true; ui.sel = null; render(); window.scrollTo(0, 0); },
-  'close-garden-form': () => { ui.gardenForm = false; render(); },
+  'close-garden-form': () => { ui.gardenForm = false; ui.forceGardenForm = false; render(); },
   'sign-out': () => {
     if (!confirm('Sign out of this device? You’ll need your sign-in key to get back in — copy it first.')) return;
     signOut(false);

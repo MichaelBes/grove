@@ -16,7 +16,7 @@ const FREQS = ['daily', 'weekdays', 'weekly1', 'weekly2', 'weekly3', 'weekly4', 
 const NUDGES_PER_DAY = 2; // per recipient, across the whole garden
 const CHEERS_PER_DAY = 3; // per recipient, across the whole garden
 const NUDGE_EARLIEST = '12:00'; // no nudges in the morning, in the recipient's time zone
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const MAX_GARDENS = 5;
 const DEFAULT_TZ = 'America/Chicago';
 
@@ -537,6 +537,34 @@ async function route(req, env, ctx) {
       })());
     }
     return buildState(env, me, gsel);
+  }
+
+  // Turn an existing personal habit into a shared one (history kept), or back.
+  const sh = path.match(/^\/api\/habits\/([\w-]+)\/(share|unshare)$/);
+  if (sh && m === 'POST') {
+    const h = await env.DB.prepare("SELECT * FROM habits WHERE id = ? AND user_id = ? AND status = 'active'").bind(sh[1], me.id).first();
+    if (!h || (h.archived_day && h.archived_day <= today)) throw new HttpError(404, 'Habit not found.');
+    if (sh[2] === 'unshare') {
+      if (!h.shared_key) throw bad('That habit isn’t shared.');
+      await env.DB.prepare('UPDATE habits SET shared_key = NULL, garden_id = NULL WHERE id = ?').bind(h.id).run();
+      return buildState(env, me, gsel);
+    }
+    if (h.shared_key) throw bad('That habit is already shared.');
+    const gid = (await body(req)).gardenId || gsel;
+    if (!gid || !(await isMember(env, gid, me.id))) throw bad('You can only share with a garden you’re in.');
+    const g = await env.DB.prepare('SELECT * FROM gardens WHERE id = ?').bind(gid).first();
+    const sharedKey = uid();
+    const others = (await gardenMembers(env, gid)).filter((t) => t.id !== me.id);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE habits SET shared_key = ?, garden_id = ? WHERE id = ?').bind(sharedKey, gid, h.id),
+      ...others.map((t) => env.DB.prepare(
+        'INSERT INTO habits (id, user_id, name, icon, preset_key, freq, due_time, shared_key, garden_id, status, invited_by, created_day, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+      ).bind(uid(), t.id, h.name, h.icon, h.preset_key, h.freq, h.due_time, sharedKey, gid, 'pending', me.name, localNow(t.tz).day, Date.now())),
+    ]);
+    ctx.waitUntil((async () => {
+      for (const t of others) await pushToUser(env, t.id, { title: 'Grove', body: `${me.name} invited you to a shared habit in ${g.name}: ${h.name}. Open Grove to join or pass.`, tag: 'habit', url: './#garden' });
+    })());
+    return buildState(env, me, gid);
   }
 
   const inv = path.match(/^\/api\/habits\/([\w-]+)\/(accept|decline)$/);

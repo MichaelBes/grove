@@ -1,6 +1,6 @@
 # Grove — update instructions (for an AI assistant)
 
-This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.4.0.**
+This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.5.0.**
 
 Work through it top to bottom:
 
@@ -57,6 +57,52 @@ Run each check. If one fails, do the section of `DEPLOY_INSTRUCTIONS.md` named i
 | 0.8 | `curl -s -D - -o /dev/null -H "Origin: https://michaelbes.github.io" https://API/api/health \| grep -i access-control-allow-origin` | `https://michaelbes.github.io` | Section B5 (`ALLOWED_ORIGINS`), redeploy |
 
 When all eight pass, 1.0.0 is complete. Continue to the updates.
+
+---
+
+## Update 1.5.0 — Share existing habits, solo garden view (December 2026)
+
+**Already done if** `/api/health` shows `"version":"1.5.0"` **and** `version.json` shows `1.5.0`.
+
+**This update includes 1.4.0.** If 1.4.0 isn't live yet (health shows 1.3.0):
+1. Do **only the "Database migration" part** of the 1.4.0 section below (the `ALTER TABLE` and the migration file, plus the owner check).
+2. Then come back and apply 1.5.0's files. Don't copy 1.4.0's files separately: this zip already contains them.
+
+**What changes:**
+- **Share an existing habit:** You → Your habits shows **Share** next to each personal habit (when you're in at least one garden).
+  - Pick the garden (or confirm, if you're in only one). The habit keeps all its history, and everyone in that garden gets an invitation, the same as a newly shared habit.
+  - Shared habits show "shared with <garden>" and a **Stop sharing** button, which turns them back into personal habits. Friends who joined keep their own copies.
+  - New API routes: `POST /api/habits/:id/share` with `{ gardenId }`, and `POST /api/habits/:id/unshare`.
+- **Solo garden:** someone who isn't in any garden now sees the forest with just their own tree, which they can tap for today's habits. It shows a "Grow with friends" card with **Start or join a garden** instead of an empty page.
+
+**No database change** beyond 1.4.0's. No new secrets.
+
+**Files in this update** (copy over the repo's copies; they include all of 1.4.0's changes):
+
+| File | Change |
+|---|---|
+| `worker/src/index.js` | Share/unshare routes; `VERSION = '1.5.0'` (plus everything from 1.4.0) |
+| `worker/schema.sql`, `worker/migrations/1.4.0-multiple-gardens.sql` | From 1.4.0 (unchanged) |
+| `docs/app.js` | Share / Stop sharing in Your habits; solo garden view (plus 1.4.0) |
+| `docs/styles.css` | From 1.4.0 (unchanged since) |
+| `docs/index.html`, `docs/sw.js` | `?v=8`, cache `grove-v8` |
+| `docs/version.json` | `1.5.0` |
+| `CHANGELOG.md`, `UPDATE_INSTRUCTIONS.md` | New entries |
+
+**Before copying:** check `git log -1`. If there are commits newer than "Grove 1.3.0…" that touch these files, merge by hand instead of overwriting, and use the next unused version numbers.
+
+**Steps:**
+1. If 1.4.0's migration hasn't been run, run it first (see above).
+2. `cd worker && npx wrangler deploy`, then `curl -s https://API/api/health` should show `"version":"1.5.0"`.
+3. Commit (`Grove 1.5.0: share existing habits, solo garden view` — mention "includes 1.4.0" if 1.4.0 wasn't committed) and push. Then `version.json` should show `1.5.0`.
+4. Test:
+   - With a test account in **no** garden: the Garden tab shows the forest with one tree labelled "You" and a "Grow with friends" card. Tapping the tree opens today's habits.
+   - In a garden: You → Your habits → **Share** on a personal habit → **Share habit**. It now says "shared with <garden>". A second account in that garden sees the invitation. **Stop sharing** turns it back.
+   - Plus 1.4.0's tests, if 1.4.0 is part of this deploy.
+5. **Tell Michael:**
+   > Grove 1.5.0 is live: you can share a habit you already have (You → Your habits → Share), and if you're not in a garden yet, the Garden tab shows your own tree. Close and reopen the app to update.
+
+**Not changing:** secrets, `docs/config.js`, `worker/wrangler.toml`.
 
 ---
 

@@ -2,6 +2,7 @@
 
 | Version | Date | Changes | By |
 |---|---|---|---|
+| 1.5.0 | 2026-12-09 | Share an existing habit: You → Your habits → Share, pick a garden; your history is kept and everyone there gets an invitation. Stop sharing turns it back into a personal habit. Not in a garden yet? The Garden tab now shows your own tree in the forest, with a “Start or join a garden” card, instead of an empty form. Includes 1.4.0. | Claude |
 | 1.4.0 | 2026-12-09 | Multiple gardens: be in up to 5 at once, switch between them with chips at the top of the Garden tab, add one with “+ Garden”. The person who starts a garden can delete it (type its name to confirm); anyone can leave. Nobody loses habits: shared habits from a garden you leave or that’s deleted become personal. Empty gardens are removed automatically, so their codes stop working. When sharing a habit you pick which garden. The garden name sits on a light header above the forest, which removes the dark haze under the iPhone status bar. | Claude |
 | 1.3.0 | 2026-12-09 | Custom habits can be done any number of times a week (1–6) with a − / + picker. Existing “3× a week” habits keep working. The “Check in by” time field no longer makes the screen scroll sideways on iPhone. Includes 1.2.1. | Claude |
 | 1.2.1 | 2026-12-09 | Suggested habits: removed “Daily Katameros readings”; replaced the two Agpeya presets with “Morning prayer” and “Prayer before bed” so each person can follow their own prayer rule. Existing habits are not changed. | Claude |
