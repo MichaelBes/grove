@@ -21,7 +21,8 @@ const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZon
 let token = LS.get('token', null);
 let S = null;                 // latest state from the server
 let view = (location.hash || '#tree').slice(1);
-let ui = { addTab: 'suggested', draft: null, onboardStep: 'name', busy: false, justSignedUp: false, transferCode: null, adminCode: null, sel: null };
+let ui = { addTab: 'suggested', draft: null, onboardStep: 'name', busy: false, justSignedUp: false, transferCode: null, adminCode: null, sel: null , gid: null, gardenForm: false};
+ui.gid = LS.get('garden', null);
 
 function toast(msg, ms = 2600) {
   const t = $('#toast');
@@ -33,7 +34,8 @@ async function api(path, method = 'GET', data) {
   if (!API || API.includes('REPLACE_')) throw new Error('The app isn’t connected to its server yet (API_URL in config.js).');
   let res;
   try {
-    res = await fetch(API + '/api' + path, {
+    const gq = ui.gid ? `${path.includes('?') ? '&' : '?'}g=${encodeURIComponent(ui.gid)}` : '';
+    res = await fetch(API + '/api' + path + gq, {
       method,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: data ? JSON.stringify(data) : undefined,
@@ -219,6 +221,7 @@ function nav() {
 
 function render() {
   // Keep the tree drawing in place across re-renders so running animations aren't cut off.
+  if (S && S.gardens) { ui.gid = S.garden ? S.garden.id : null; if (ui.gid) LS.set('garden', ui.gid); else LS.del('garden'); }
   const keep = {};
   app.querySelectorAll('[data-keep]').forEach((el) => { keep[el.dataset.keep] = el; });
   if (ui.justSignedUp && token) app.innerHTML = renderSaveKey();
@@ -248,7 +251,7 @@ function healthLine(health, today) {
 
 function invitesBanner() {
   if (!S.invites || !S.invites.length) return '';
-  return S.invites.map((h) => `<div class="banner"><b>${esc(h.invitedBy || 'A friend')}</b> invited you to a shared habit: <b>${esc(h.name)}</b> (${freqLabel(h.freq)}${h.dueTime ? ', by ' + fmtTime(h.dueTime) : ''}). Join only if it fits your life.
+  return S.invites.map((h) => `<div class="banner"><b>${esc(h.invitedBy || 'A friend')}</b> invited you to a shared habit${h.gardenName ? ` in <b>${esc(h.gardenName)}</b>` : ''}: <b>${esc(h.name)}</b> (${freqLabel(h.freq)}${h.dueTime ? ', by ' + fmtTime(h.dueTime) : ''}). Join only if it fits your life.
     <div style="display:flex;gap:8px;margin-top:10px"><button class="btn small" data-accept="${h.id}">Join habit</button><button class="btn small ghost" data-decline="${h.id}">No thanks</button></div></div>`).join('');
 }
 
@@ -313,18 +316,27 @@ function placedMembers(g) {
   return ms.slice(0, SLOTS.length).map((m, i) => ({ m, x: SLOTS[i][0], y: SLOTS[i][1], s: SLOTS[i][2] }));
 }
 
+const VB_TOP = 110, VB_H = 490; // the part of the 390×600 scene shown in the garden card
+
+function gardenBar(g) {
+  const list = S.gardens || [];
+  const canAdd = list.length < (S.maxGardens || 5);
+  if (list.length < 2 && !canAdd) return '';
+  return `<div class="gbar" role="tablist" aria-label="Your gardens">${list.map((x) => `<button class="gchip ${x.id === g.id ? 'on' : ''}" role="tab" aria-selected="${x.id === g.id}" data-garden="${x.id}">${esc(x.name)}</button>`).join('')}${canAdd ? '<button class="gchip add" data-act="new-garden">+ Garden</button>' : ''}</div>`;
+}
+
 function forestScene(g, night) {
   const c = forestPalette(night);
   const sh = g.shared;
   const placed = placedMembers(g);
   const pos = (x, y, s) => `translate(${(x - 100 * s).toFixed(1)},${(y - 156 * s).toFixed(1)}) scale(${s})`;
-  let svg = `<rect width="390" height="600" fill="${c.sky}"/>`;
+  let svg = `<rect y="${VB_TOP}" width="390" height="${VB_H}" fill="${c.sky}"/>`;
   if (night) {
-    svg += [[24, 60], [70, 96], [120, 40], [160, 80], [210, 52], [250, 100], [34, 140], [110, 130], [200, 140], [262, 30], [372, 70], [350, 160]]
+    svg += [[24, 130], [70, 166], [120, 122], [160, 150], [210, 128], [250, 170], [34, 190], [110, 186], [200, 196], [262, 118], [372, 140], [300, 200]]
       .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="1.6" fill="#F3EBC8" opacity="${i % 3 ? 0.6 : 1}"/>`).join('');
-    svg += `<circle cx="326" cy="138" r="26" fill="#F3EBC8"/><circle cx="314" cy="128" r="24" fill="${c.sky}"/>`;
+    svg += `<circle cx="330" cy="160" r="24" fill="#F3EBC8"/><circle cx="319" cy="151" r="22" fill="${c.sky}"/>`;
   } else {
-    svg += `<circle cx="326" cy="142" r="30" fill="#F6D98A"/><g class="cloud"><rect x="40" y="150" width="70" height="22" rx="11" fill="#fff" opacity=".85"/><rect x="54" y="138" width="40" height="22" rx="11" fill="#fff" opacity=".85"/></g>`;
+    svg += `<circle cx="330" cy="162" r="26" fill="#F6D98A"/><g class="cloud"><rect x="40" y="166" width="70" height="22" rx="11" fill="#fff" opacity=".85"/><rect x="54" y="154" width="40" height="22" rx="11" fill="#fff" opacity=".85"/></g>`;
   }
   svg += `<path d="M0 250 Q 100 196 200 238 T 390 218 V600 H0Z" fill="${c.far}"/>
     <circle cx="40" cy="236" r="16" fill="${c.bush}"/><circle cx="62" cy="232" r="12" fill="${c.bush}"/><circle cx="352" cy="214" r="15" fill="${c.bush}"/><circle cx="372" cy="220" r="11" fill="${c.bush}"/>
@@ -349,17 +361,22 @@ function forestScene(g, night) {
     svg += `<g transform="${pos(x, y, s)}">${treeParts(m.tree.key, health, health === 'wilting' || health === 'dropping' ? (night ? '#4E5A3E' : '#B9B27C') : c.shadow)}${flowers}${flies}</g>`;
   });
   const pct = (v, of) => `${(v / of * 100).toFixed(2)}%`;
+  const pctY = (v) => `${((v - VB_TOP) / VB_H * 100).toFixed(2)}%`;
   const dot = (m) => m.today.total === 0 ? '#9AA58F' : m.today.complete ? '#2F9D5F' : '#D9822B';
-  const tags = placed.map(({ m, x, y }) => `<span class="ftag" style="left:${pct(x, 390)};top:${pct(y + 12, 600)};background:${c.tag};color:${c.tagInk}"><i style="background:${dot(m)}"></i>${m.isMe ? 'You' : esc(m.name)}</span>`).join('')
-    + `<span class="ftag" style="left:${pct(SHARED_SPOT[0], 390)};top:${pct(SHARED_SPOT[1] + 16, 600)};background:${c.tag};color:${c.tagInk}">Shared tree · ${esc(sh.tree.name)}</span>`;
-  const hit = (id, x, y, w, h, label) => `<button class="fhit" data-sel="${id}" aria-label="${esc(label)}" style="left:${pct(x - w / 2, 390)};top:${pct(y - h, 600)};width:${pct(w, 390)};height:${pct(h + 14, 600)}"></button>`;
+  const tags = placed.map(({ m, x, y }) => `<span class="ftag" style="left:${pct(x, 390)};top:${pctY(y + 12)};background:${c.tag};color:${c.tagInk}"><i style="background:${dot(m)}"></i>${m.isMe ? 'You' : esc(m.name)}</span>`).join('')
+    + `<span class="ftag" style="left:${pct(SHARED_SPOT[0], 390)};top:${pctY(SHARED_SPOT[1] + 16)};background:${c.tag};color:${c.tagInk}">Shared tree · ${esc(sh.tree.name)}</span>`;
+  const hit = (id, x, y, w, h, label) => `<button class="fhit" data-sel="${id}" aria-label="${esc(label)}" style="left:${pct(x - w / 2, 390)};top:${pctY(y - h)};width:${pct(w, 390)};height:${pct(h + 14, VB_H)}"></button>`;
   const hits = hit('shared', SHARED_SPOT[0], SHARED_SPOT[1], 190, 190, 'Shared tree details')
     + placed.map(({ m, x, y, s }) => hit(m.id, x, y, 170 * s, 160 * s, `${m.isMe ? 'Your' : m.name + '’s'} tree details`)).join('');
   const done = g.members.filter((m) => m.today.complete).length;
-  return `<div class="forest">
-    <svg viewBox="0 0 390 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${svg}</svg>
-    <div class="fhead"><div><div class="sm" style="color:${c.sub}">${night ? 'Evening · ' : ''}${g.members.length} growing together</div><h1 style="color:${c.ink}">${esc(g.name)}</h1></div>
-      <div class="fchip" style="background:${c.chip};color:${c.ink}">${sh.streak} day${sh.streak === 1 ? '' : 's'}<br>together</div></div>
+  return `<div class="ghead">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+      <div style="min-width:0"><div class="sm">${night ? 'Evening · ' : ''}${g.members.length} growing together</div><h1>${esc(g.name)}</h1></div>
+      <div class="fchip">${sh.streak} day${sh.streak === 1 ? '' : 's'}<br>together</div></div>
+    ${gardenBar(g)}
+  </div>
+  <div class="forest">
+    <svg viewBox="0 ${VB_TOP} 390 ${VB_H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${svg}</svg>
     ${tags}${hits}
   </div>
   <div class="page" style="padding-top:16px">
@@ -426,9 +443,12 @@ function sheetFor(g) {
 
 function renderGarden() {
   const g = S.garden;
-  if (!g) {
-    return `<div class="page"><div class="sm">Grow together</div><h1>Your garden</h1>
-      <div class="banner">A garden is where you and your friends keep each other accountable. Start one and share the code, or join with a friend’s code.</div>
+  if (!g || ui.gardenForm) {
+    const back = g ? `<button class="link" data-act="close-garden-form">← Back to ${esc(g.name)}</button>` : '';
+    const full = (S.gardens || []).length >= (S.maxGardens || 5);
+    return `<div class="page">${back}<div class="sm">Grow together</div><h1>${g ? 'Add a garden' : 'Your garden'}</h1>
+      <div class="banner">${g ? `You can be in up to ${S.maxGardens || 5} gardens — for example one with a friend and one with family. Each garden has its own shared tree and its own shared habits; your personal tree is the same everywhere.` : 'A garden is where you and your friends keep each other accountable. Start one and share the code, or join with a friend’s code.'}</div>
+      ${full ? `<div class="banner">You’re in ${S.maxGardens || 5} gardens already. Leave one (You tab) to add another.</div>` : ''}
       <div class="section"><h2>Start a garden</h2>
         <div class="field" style="margin-top:10px"><label class="f" for="gname">Garden name</label><input class="input" id="gname" placeholder="e.g. Our garden" maxlength="40"></div>
         <button class="btn" data-act="create-garden">Start a garden</button></div>
@@ -466,7 +486,8 @@ function renderHabitForm() {
       <div class="field"><div class="f">How often</div><div class="pills">${pill('daily', 'Every day')}${pill('weekdays', 'Weekdays')}${pill('weekly', 'Times a week')}</div></div>${pw ? `<div class="field"><div class="f">How many times a week</div><div class="stepper"><button class="pill" data-pw="-1" aria-label="Fewer times a week" ${pw <= 1 ? 'disabled' : ''}>−</button><div class="pwv"><b>${pw}</b> time${pw === 1 ? '' : 's'} a week</div><button class="pill" data-pw="1" aria-label="More times a week" ${pw >= 6 ? 'disabled' : ''}>+</button></div><div class="hint">Any days you like. These don’t count against your streak.</div></div>` : ''}
       <div class="switch-row"><div class="t"><div style="font-size:14px;font-weight:600">Remind me</div><div class="hint" style="margin:2px 0 0">If it’s not done by this time, your tree gets thirsty and you get a reminder.</div></div><input type="checkbox" class="switch" id="hremind" ${d.remind ? 'checked' : ''} aria-label="Remind me"></div>
       <div class="field" ${d.remind ? '' : 'hidden'}><label class="f" for="hdue">Check in by</label><input class="input" type="time" id="hdue" value="${esc(d.due)}"></div>
-      ${S.garden ? `<div class="switch-row"><div class="t"><div style="font-size:14px;font-weight:600">Share with your garden</div><div class="hint" style="margin:2px 0 0">Everyone in ${esc(S.garden.name)} gets an invitation and can choose to join.</div></div><input type="checkbox" class="switch" id="hshared" ${d.shared ? 'checked' : ''} aria-label="Share with your garden"></div>` : ''}
+      ${(S.gardens || []).length ? `<div class="switch-row"><div class="t"><div style="font-size:14px;font-weight:600">Share with a garden</div><div class="hint" style="margin:2px 0 0">Everyone in the garden gets an invitation and can choose to join. You’ll see each other check in.</div></div><input type="checkbox" class="switch" id="hshared" ${d.shared ? 'checked' : ''} aria-label="Share with a garden"></div>
+      ${d.shared && S.gardens.length > 1 ? `<div class="field"><label class="f" for="hgarden">Which garden</label><select class="input" id="hgarden">${S.gardens.map((x) => `<option value="${x.id}" ${x.id === (d.gardenId || ui.gid) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}` : ''}
       <button class="btn" data-act="save-habit">Add habit</button>
     </div></div>`;
 }
@@ -502,7 +523,9 @@ function renderMe() {
       <div class="hint" style="margin:16px 0 10px">To permanently delete an account, like a test account, type their name again below and use the same admin key. Their habits and history are removed too. This cannot be undone.</div>
       <div class="field"><label class="f" for="adminconfirm">Type their name again to confirm</label><input class="input" id="adminconfirm" maxlength="40" autocomplete="off" placeholder="Name on their account"></div>
       <button class="btn danger" data-act="admin-delete">Delete account permanently</button></div>
-    ${S.garden ? `<div class="section"><h2 style="margin-bottom:10px">Garden</h2><button class="btn danger" data-act="leave-garden">Leave ${esc(S.garden.name)}</button></div>` : ''}
+    ${(S.gardens || []).length ? `<div class="section"><h2 style="margin-bottom:10px">Your gardens</h2><div class="list">${S.gardens.map((x) => `<div class="card"><div class="row-between"><div style="min-width:0"><div style="font-size:15px;font-weight:600">${esc(x.name)}</div><div class="sm">${x.members} ${x.members === 1 ? 'person' : 'people'} · ${x.role === 'owner' ? 'You started it' : 'Member'} · code ${esc(x.inviteCode)}</div></div></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn small ghost" data-leave="${x.id}">Leave</button>${x.role === 'owner' ? `<button class="btn small danger" data-delgarden="${x.id}">Delete garden</button>` : ''}</div></div>`).join('')}</div>
+      <div class="hint">Leaving or deleting a garden never deletes anyone’s habits or trees. Shared habits from that garden become personal habits.</div></div>` : ''}
     <div class="section"><button class="btn ghost" data-act="sign-out">Sign out of this device</button></div>
   </div>`;
 }
@@ -561,8 +584,22 @@ function bind() {
   app.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = () => { syncDraft(); const n = Math.max(1, Math.min(6, (perWeek(ui.draft.freq) || 3) + Number(b.dataset.pw))); ui.draft.freq = `weekly${n}`; render(); }));
   app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => removeHabit(b.dataset.del)));
   const rem = $('#hremind'); if (rem) rem.onchange = () => { syncDraft(); render(); };
+  const hsh = $('#hshared'); if (hsh) hsh.onchange = () => { syncDraft(); render(); };
   const ss = $('#soundsw'); if (ss) ss.onchange = () => { LS.set('sound', ss.checked); if (ss.checked) sound('plink'); };
   app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => ACTIONS[b.dataset.act] && ACTIONS[b.dataset.act](b)));
+  app.querySelectorAll('[data-garden]').forEach((b) => (b.onclick = () => { if (b.dataset.garden === ui.gid) return; ui.gid = b.dataset.garden; ui.sel = null; LS.set('garden', ui.gid); sound('tick'); refresh(); }));
+  app.querySelectorAll('[data-leave]').forEach((b) => (b.onclick = () => {
+    const x = S.gardens.find((y) => y.id === b.dataset.leave);
+    if (!x || !confirm(`Leave ${x.name}? Your habits and tree stay with you. Shared habits from this garden become personal habits.`)) return;
+    busy(b, async () => { S = await api('/garden/leave', 'POST', { gardenId: x.id }); render(); toast(`You left ${x.name}.`); });
+  }));
+  app.querySelectorAll('[data-delgarden]').forEach((b) => (b.onclick = () => {
+    const x = S.gardens.find((y) => y.id === b.dataset.delgarden);
+    if (!x) return;
+    const typed = prompt(`Delete “${x.name}” for everyone? Everyone keeps their own habits and trees; the shared tree and invite code are removed. Type the garden name to confirm:`);
+    if (typed === null) return;
+    busy(b, async () => { S = await api('/garden/delete', 'POST', { gardenId: x.id, confirmName: typed }); render(); toast(`${x.name} was deleted.`); });
+  }));
   const nm = $('#nm'); if (nm) nm.onkeydown = (e) => { if (e.key === 'Enter') ACTIONS.signup(); };
 }
 
@@ -573,6 +610,7 @@ function syncDraft() {
   if (d) ui.draft.due = d.value || ui.draft.due;
   if (r) ui.draft.remind = r.checked;
   if (s) ui.draft.shared = s.checked;
+  const gs = $('#hgarden'); if (gs) ui.draft.gardenId = gs.value;
 }
 
 async function busy(btn, fn) {
@@ -654,11 +692,11 @@ const ACTIONS = {
   }),
   'create-garden': (b) => busy(b, async () => {
     S = await api('/garden/create', 'POST', { name: $('#gname').value });
-    render(); toast('Garden started. Share the code with your friend.');
+    ui.gardenForm = false; location.hash = '#garden'; render(); toast('Garden started. Share the code with your friend.');
   }),
   'join-garden': (b) => busy(b, async () => {
     S = await api('/garden/join', 'POST', { code: $('#gcode').value });
-    LS.del('joinCode'); render(); toast(`You joined ${S.garden.name}.`);
+    ui.gardenForm = false; LS.del('joinCode'); location.hash = '#garden'; render(); toast(`You joined ${S.garden.name}.`);
   }),
   'share-invite': async () => {
     const g = S.garden;
@@ -673,7 +711,7 @@ const ACTIONS = {
     syncDraft();
     const d = ui.draft;
     if (!d.name.trim()) { toast('Give the habit a name.'); return; }
-    S = await api('/habits', 'POST', { name: d.name, freq: d.freq, dueTime: d.remind ? d.due : null, shared: d.shared, presetKey: d.presetKey });
+    S = await api('/habits', 'POST', { name: d.name, freq: d.freq, dueTime: d.remind ? d.due : null, shared: d.shared, gardenId: d.shared ? (d.gardenId || ui.gid) : null, presetKey: d.presetKey });
     ui.draft = null; ui.addTab = 'suggested';
     sound('plink'); toast('Habit added.');
     location.hash = '#tree';
@@ -687,10 +725,8 @@ const ACTIONS = {
   'close-sheet': () => { ui.sel = null; render(); },
   'toggle-key': () => { LS.set('showKey', !LS.get('showKey', false)); render(); },
   'copy-key': async () => { try { await navigator.clipboard.writeText(token); toast('Sign-in key copied.'); } catch { toast('Couldn’t copy — tap Show and copy it by hand.'); } },
-  'leave-garden': (b) => {
-    if (!confirm(`Leave ${S.garden.name}? Your habits stay with you.`)) return;
-    busy(b, async () => { S = await api('/garden/leave', 'POST', {}); render(); });
-  },
+  'new-garden': () => { ui.gardenForm = true; ui.sel = null; render(); window.scrollTo(0, 0); },
+  'close-garden-form': () => { ui.gardenForm = false; render(); },
   'sign-out': () => {
     if (!confirm('Sign out of this device? You’ll need your sign-in key to get back in — copy it first.')) return;
     signOut(false);

@@ -1,6 +1,6 @@
 # Grove — update instructions (for an AI assistant)
 
-This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.3.0.**
+This file brings an existing Grove deployment up to the version in this package. **Latest version: 1.4.0.**
 
 Work through it top to bottom:
 
@@ -57,6 +57,74 @@ Run each check. If one fails, do the section of `DEPLOY_INSTRUCTIONS.md` named i
 | 0.8 | `curl -s -D - -o /dev/null -H "Origin: https://michaelbes.github.io" https://API/api/health \| grep -i access-control-allow-origin` | `https://michaelbes.github.io` | Section B5 (`ALLOWED_ORIGINS`), redeploy |
 
 When all eight pass, 1.0.0 is complete. Continue to the updates.
+
+---
+
+## Update 1.4.0 — Multiple gardens, delete a garden, header fix (December 2026)
+
+**Already done if** `/api/health` shows `"version":"1.4.0"` **and** `version.json` shows `1.4.0`.
+
+**What changes:**
+- **Multiple gardens:** a person can be in up to 5 gardens.
+  - The Garden tab shows a row of chips to switch gardens, plus **+ Garden** to start or join another.
+  - Each garden has its own shared tree and shared habits. Your personal tree is the same everywhere.
+  - Memberships move from `users.garden_id` (now unused, left in place) to a new `garden_members` table, with a role: `owner` or `member`.
+- **Leave / delete:** You tab → **Your gardens** lists every garden with **Leave**. The owner (whoever started it) also gets **Delete garden**, which requires typing the garden name.
+  - Leaving or deleting never removes anyone's habits: shared habits from that garden become personal habits, and unanswered invitations from it are dropped.
+  - A garden with nobody left is deleted automatically, so its invite code stops working.
+  - If the owner leaves, the longest-standing member becomes owner.
+- **Sharing a habit:** in Add habit → Custom, **Share with a garden** now asks *which* garden when you're in more than one. Shared habits store their garden in a new `habits.garden_id` column.
+- **Header fix:** the garden name, "days together" and the garden chips sit on the app's light background, and the forest is a rounded card below them. This removes the dark-blue haze under the iPhone status bar at night.
+- The app sends the selected garden as `?g=<garden id>` on API calls. No CORS change is needed.
+
+**Database migration — required, run BEFORE deploying the Worker** (from `worker/`):
+1. Add the column. If it says "duplicate column name", it's already there; carry on:
+   ```bash
+   npx wrangler d1 execute grove-db --remote --command "ALTER TABLE habits ADD COLUMN garden_id TEXT"
+   ```
+2. Run the migration file (safe to run more than once):
+   ```bash
+   npx wrangler d1 execute grove-db --remote --file=migrations/1.4.0-multiple-gardens.sql
+   ```
+   This creates `garden_members` and copies everyone's current garden into it. The garden's longest-standing member becomes its owner. It also tags existing shared habits with their garden and removes gardens nobody is in.
+3. Check:
+   ```bash
+   npx wrangler d1 execute grove-db --remote --command "SELECT g.name, gm.role, u.name AS person FROM garden_members gm JOIN gardens g ON g.id = gm.garden_id JOIN users u ON u.id = gm.user_id ORDER BY g.name, gm.joined_at"
+   ```
+   Everyone who was in a garden should be listed, with one `owner` per garden. If the wrong person is owner (Michael should own the garden he started), fix it:
+   ```bash
+   npx wrangler d1 execute grove-db --remote --command "UPDATE garden_members SET role = CASE WHEN user_id = (SELECT id FROM users WHERE name = 'Michael' LIMIT 1) THEN 'owner' ELSE 'member' END WHERE garden_id = (SELECT id FROM gardens WHERE name = 'GARDEN NAME')"
+   ```
+
+**Files in this update** (copy over the repo's copies):
+
+| File | Change |
+|---|---|
+| `worker/src/index.js` | Garden membership through `garden_members`; `/api/garden/create`, `join`, `leave` (now takes `gardenId`) and new `/api/garden/delete`; shared habits per garden; `gardens` list in the state; `VERSION = '1.4.0'` |
+| `worker/schema.sql` | `garden_members` table and `habits.garden_id` column (for fresh installs) |
+| `worker/migrations/1.4.0-multiple-gardens.sql` | **New**: the migration above |
+| `docs/app.js` | Garden chips and switching, light garden header, Add-a-garden page, Your gardens (leave/delete), choose garden when sharing |
+| `docs/styles.css` | New rules at the end |
+| `docs/index.html`, `docs/sw.js` | `?v=7`, cache `grove-v7` |
+| `docs/version.json` | `1.4.0` |
+| `CHANGELOG.md`, `UPDATE_INSTRUCTIONS.md` | New entries |
+
+**Before copying:** check `git log -1`. If there are commits newer than "Grove 1.3.0…" that touch these files, merge by hand instead of overwriting, and use the next unused version numbers.
+
+**Steps (in this order):**
+1. Run the migration above.
+2. `cd worker && npx wrangler deploy`, then `curl -s https://API/api/health` should show `"version":"1.4.0"`. The new API needs the migration first: without `garden_members` it fails.
+3. Commit (`Grove 1.4.0: multiple gardens, delete garden, header fix`) and push. Then `version.json` should show `1.4.0`.
+4. Test:
+   - Garden tab: chips show the current garden. Tap **+ Garden**, start a test garden: a second chip appears and switching between them changes the forest.
+   - Add habit → Custom → turn on **Share with a garden**: a **Which garden** picker appears.
+   - You → Your gardens → **Delete garden** on the test garden: type its name. It disappears, and the habit you shared there now shows as a normal habit.
+   - At night, the top of the Garden tab should be the light header, with no dark haze under the status bar.
+   - Run `npx wrangler tail` while testing: there should be no errors.
+5. **Tell Michael:**
+   > Grove 1.4.0 is live: you can be in up to 5 gardens (switch with the chips at the top of Garden), the person who started a garden can delete it from the You tab, and the haze at the top of the garden is gone. Close and reopen the app to update.
+
+**Not changing:** secrets, `docs/config.js`, `worker/wrangler.toml`.
 
 ---
 

@@ -5,8 +5,8 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   token_hash TEXT NOT NULL UNIQUE,
   tz TEXT NOT NULL DEFAULT 'America/Chicago',
-  garden_id TEXT,
-  garden_joined_day TEXT,
+  garden_id TEXT,          -- legacy (1.0–1.3): one garden per person. Since 1.4 see garden_members.
+  garden_joined_day TEXT,  -- legacy
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS users_garden ON users(garden_id);
@@ -19,6 +19,17 @@ CREATE TABLE IF NOT EXISTS gardens (
   created_at INTEGER NOT NULL
 );
 
+-- Who is in which garden (1.4+). A person can be in several gardens.
+CREATE TABLE IF NOT EXISTS garden_members (
+  garden_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',  -- owner | member (the owner can delete the garden)
+  joined_day TEXT NOT NULL,             -- 'YYYY-MM-DD'
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (garden_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS garden_members_user ON garden_members(user_id);
+
 CREATE TABLE IF NOT EXISTS habits (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -28,6 +39,7 @@ CREATE TABLE IF NOT EXISTS habits (
   freq TEXT NOT NULL DEFAULT 'daily',   -- daily | weekdays | weekly1…weekly6 (times a week)
   due_time TEXT,                        -- 'HH:MM' in the user's time zone, or NULL for no reminder
   shared_key TEXT,                      -- same value on every member's copy of a shared habit
+  garden_id TEXT,                       -- the garden a shared habit belongs to (NULL for personal habits)
   status TEXT NOT NULL DEFAULT 'active', -- active | pending (shared-habit invitation not yet accepted)
   invited_by TEXT,                      -- name of the person who invited them to a shared habit
   created_day TEXT NOT NULL,            -- 'YYYY-MM-DD'

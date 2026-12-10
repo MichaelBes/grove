@@ -16,7 +16,8 @@ const FREQS = ['daily', 'weekdays', 'weekly1', 'weekly2', 'weekly3', 'weekly4', 
 const NUDGES_PER_DAY = 2; // per recipient, across the whole garden
 const CHEERS_PER_DAY = 3; // per recipient, across the whole garden
 const NUDGE_EARLIEST = '12:00'; // no nudges in the morning, in the recipient's time zone
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
+const MAX_GARDENS = 5;
 const DEFAULT_TZ = 'America/Chicago';
 
 export function stageFor(gp) {
@@ -203,10 +204,39 @@ async function issueCode(env, userId, kind, ttlMs) {
   return code;
 }
 
-async function loadMembers(env, user) {
-  if (!user.garden_id) return [user];
-  const { results } = await env.DB.prepare('SELECT * FROM users WHERE garden_id = ? ORDER BY created_at').bind(user.garden_id).all();
-  return results;
+// ---------- gardens (a person can be in up to MAX_GARDENS) ----------
+async function myGardens(env, userId) {
+  return (await env.DB.prepare(
+    'SELECT g.*, gm.role FROM garden_members gm JOIN gardens g ON g.id = gm.garden_id WHERE gm.user_id = ? ORDER BY gm.joined_at'
+  ).bind(userId).all()).results;
+}
+async function gardenMembers(env, gardenId) {
+  return (await env.DB.prepare(
+    'SELECT u.*, gm.joined_day AS gm_joined_day, gm.role AS gm_role FROM garden_members gm JOIN users u ON u.id = gm.user_id WHERE gm.garden_id = ? ORDER BY gm.joined_at'
+  ).bind(gardenId).all()).results;
+}
+async function isMember(env, gardenId, userId) {
+  return !!(await env.DB.prepare('SELECT 1 AS x FROM garden_members WHERE garden_id = ? AND user_id = ?').bind(gardenId, userId).first());
+}
+// Shared habits of a garden someone no longer belongs to become their personal habits;
+// unanswered invitations from it are dropped. Nobody loses history.
+function releaseSharedStatements(env, gardenId, userId) {
+  const who = userId ? ' AND user_id = ?' : '';
+  const bindArgs = userId ? [gardenId, userId] : [gardenId];
+  return [
+    env.DB.prepare(`UPDATE habits SET shared_key = NULL, garden_id = NULL WHERE garden_id = ? AND status = 'active'${who}`).bind(...bindArgs),
+    env.DB.prepare(`DELETE FROM habits WHERE garden_id = ? AND status = 'pending'${who}`).bind(...bindArgs),
+  ];
+}
+// After someone leaves: an empty garden is deleted (so its code stops working);
+// a garden left without an owner passes to the longest-standing member.
+async function tidyGarden(env, gardenId) {
+  const left = await gardenMembers(env, gardenId);
+  if (!left.length) {
+    await env.DB.batch([...releaseSharedStatements(env, gardenId), env.DB.prepare('DELETE FROM gardens WHERE id = ?').bind(gardenId)]);
+  } else if (!left.some((x) => x.gm_role === 'owner')) {
+    await env.DB.prepare("UPDATE garden_members SET role = 'owner' WHERE garden_id = ? AND user_id = ?").bind(gardenId, left[0].id).run();
+  }
 }
 
 async function computeFor(env, users) {
@@ -224,7 +254,7 @@ async function computeFor(env, users) {
     const doneAt = {};
     mine.forEach((c) => { if (c.day === today && c.created_at) doneAt[c.habit_id] = localNow(u.tz, new Date(c.created_at)).time; });
     const list = hs.filter((h) => !h.archived_day || h.archived_day > today).map((h) => ({
-      id: h.id, name: h.name, icon: h.icon, freq: h.freq, dueTime: h.due_time, sharedKey: h.shared_key,
+      id: h.id, name: h.name, icon: h.icon, freq: h.freq, dueTime: h.due_time, sharedKey: h.shared_key, gardenId: h.garden_id,
       requiredToday: requiredOn(h, today),
       doneToday: doneSet.has(h.id + '|' + today),
       doneAt: doneAt[h.id] || null,
@@ -234,41 +264,48 @@ async function computeFor(env, users) {
   });
 }
 
-async function buildState(env, me) {
-  const members = await loadMembers(env, me);
+async function buildState(env, me, wantGarden) {
+  const gardens = await myGardens(env, me.id);
+  const g = gardens.find((x) => x.id === wantGarden) || gardens[0] || null;
+  const members = g ? await gardenMembers(env, g.id) : [me];
   const computed = await computeFor(env, members);
   let garden = null;
   const myToday = localNow(me.tz).day;
-  if (me.garden_id) {
-    const g = await env.DB.prepare('SELECT * FROM gardens WHERE id = ?').bind(me.garden_id).first();
+  let counts = [];
+  if (gardens.length) {
+    counts = (await env.DB.prepare(`SELECT garden_id, COUNT(*) AS n FROM garden_members WHERE garden_id IN (${gardens.map(() => '?').join(',')}) GROUP BY garden_id`)
+      .bind(...gardens.map((x) => x.id)).all()).results;
+  }
+  if (g) {
     // Caps are per recipient across the whole garden, not per sender.
     const nudges = (await env.DB.prepare("SELECT ref, COUNT(*) AS n FROM events WHERE kind = 'nudge' AND day = ? GROUP BY ref")
       .bind(myToday).all()).results;
     const cheers = (await env.DB.prepare("SELECT ref, COUNT(*) AS n FROM events WHERE kind = 'cheer' AND day = ? GROUP BY ref")
       .bind(myToday).all()).results;
-    const shared = computeShared(g.created_day, computed.map((c) => ({ joinedDay: c.user.garden_joined_day, result: c.result })), myToday);
+    const shared = computeShared(g.created_day, computed.map((c) => ({ joinedDay: c.user.gm_joined_day, result: c.result })), myToday);
     garden = {
-      id: g.id, name: g.name, inviteCode: g.invite_code, shared,
+      id: g.id, name: g.name, inviteCode: g.invite_code, role: g.role, isOwner: g.role === 'owner', shared,
       members: computed.map((c) => ({
         id: c.user.id, name: c.user.name, isMe: c.user.id === me.id,
         tree: c.result.tree, health: c.result.health, streak: c.result.streak, today: c.result.today,
         // Only shared habits are visible to the garden. Personal habit
         // names never leave the owner's account.
-        habits: c.habits.filter((h) => h.sharedKey).map((h) => ({ name: h.name, sharedKey: h.sharedKey, freq: h.freq, dueTime: h.dueTime, requiredToday: h.requiredToday, doneToday: h.doneToday, doneAt: h.doneAt, weekCount: h.weekCount })),
+        habits: c.habits.filter((h) => h.sharedKey && h.gardenId === g.id).map((h) => ({ name: h.name, sharedKey: h.sharedKey, freq: h.freq, dueTime: h.dueTime, requiredToday: h.requiredToday, doneToday: h.doneToday, doneAt: h.doneAt, weekCount: h.weekCount })),
         nudgesLeft: Math.max(0, NUDGES_PER_DAY - ((nudges.find((n) => n.ref === c.user.id) || {}).n || 0)),
         cheersLeft: Math.max(0, CHEERS_PER_DAY - ((cheers.find((n) => n.ref === c.user.id) || {}).n || 0)),
       })),
     };
   }
   const mineC = computed.find((c) => c.user.id === me.id);
-  const invites = (await env.DB.prepare("SELECT id, name, freq, due_time, invited_by FROM habits WHERE user_id = ? AND status = 'pending' ORDER BY created_at").bind(me.id).all()).results
-    .map((h) => ({ id: h.id, name: h.name, freq: h.freq, dueTime: h.due_time, invitedBy: h.invited_by }));
+  const invites = (await env.DB.prepare("SELECT h.id, h.name, h.freq, h.due_time, h.invited_by, g.name AS garden_name FROM habits h LEFT JOIN gardens g ON g.id = h.garden_id WHERE h.user_id = ? AND h.status = 'pending' ORDER BY h.created_at").bind(me.id).all()).results
+    .map((h) => ({ id: h.id, name: h.name, freq: h.freq, dueTime: h.due_time, invitedBy: h.invited_by, gardenName: h.garden_name }));
   const subs = await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?').bind(me.id).first();
   return {
     me: { id: me.id, name: me.name, tz: me.tz, pushDevices: subs.n },
     today: mineC.today, time: mineC.time,
     tree: mineC.result.tree, health: mineC.result.health, streak: mineC.result.streak, todayStatus: mineC.result.today,
-    habits: mineC.habits, invites, garden, stages: STAGES,
+    habits: mineC.habits, invites, garden, stages: STAGES, maxGardens: MAX_GARDENS,
+    gardens: gardens.map((x) => ({ id: x.id, name: x.name, role: x.role, inviteCode: x.invite_code, members: (counts.find((c) => c.garden_id === x.id) || {}).n || 1 })),
   };
 }
 
@@ -374,13 +411,12 @@ async function route(req, env, ctx) {
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
       env.DB.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(target.id),
       env.DB.prepare('DELETE FROM events WHERE user_id = ? OR ref = ?').bind(target.id, target.id),
+      env.DB.prepare('DELETE FROM garden_members WHERE user_id = ?').bind(target.id),
       env.DB.prepare('DELETE FROM users WHERE id = ?').bind(target.id),
     ];
-    if (target.garden_id) {
-      const members = await env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE garden_id = ?').bind(target.garden_id).first();
-      if (members.n <= 1) statements.push(env.DB.prepare('DELETE FROM gardens WHERE id = ?').bind(target.garden_id));
-    }
+    const theirGardens = await myGardens(env, target.id);
     await env.DB.batch(statements);
+    for (const tg of theirGardens) await tidyGarden(env, tg.id);
     return { deleted: true, id: target.id, name: target.name };
   }
 
@@ -388,15 +424,16 @@ async function route(req, env, ctx) {
   const me = await getUserByToken(env, auth.replace(/^Bearer\s+/i, ''));
   if (!me) throw new HttpError(401, 'Not signed in.');
   const { day: today } = localNow(me.tz);
+  const gsel = url.searchParams.get('g') || null; // the garden the app is showing
 
-  if (m === 'GET' && path === '/api/state') return buildState(env, me);
+  if (m === 'GET' && path === '/api/state') return buildState(env, me, gsel);
 
   if (m === 'POST' && path === '/api/me') {
     const b = await body(req);
     const name = b.name !== undefined ? cleanName(b.name, 40) : me.name;
     if (!name) throw bad('Name can’t be empty.');
     await env.DB.prepare('UPDATE users SET name = ?, tz = ? WHERE id = ?').bind(name, safeTz(b.tz || me.tz), me.id).run();
-    return buildState(env, { ...me, name, tz: safeTz(b.tz || me.tz) });
+    return buildState(env, { ...me, name, tz: safeTz(b.tz || me.tz) }, gsel);
   }
 
   if (m === 'POST' && path === '/api/transfer-code') {
@@ -405,7 +442,7 @@ async function route(req, env, ctx) {
   }
 
   if (m === 'POST' && path === '/api/garden/create') {
-    if (me.garden_id) throw bad('Leave your current garden first.');
+    if ((await myGardens(env, me.id)).length >= MAX_GARDENS) throw bad(`You can be in up to ${MAX_GARDENS} gardens. Leave one first.`);
     const name = cleanName((await body(req)).name, 40) || `${me.name}'s garden`;
     let code;
     for (let i = 0; i < 6; i++) {
@@ -415,41 +452,67 @@ async function route(req, env, ctx) {
     const id = uid();
     await env.DB.batch([
       env.DB.prepare('INSERT INTO gardens (id, name, invite_code, created_day, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, name, code, today, Date.now()),
-      env.DB.prepare('UPDATE users SET garden_id = ?, garden_joined_day = ? WHERE id = ?').bind(id, today, me.id),
+      env.DB.prepare("INSERT INTO garden_members (garden_id, user_id, role, joined_day, joined_at) VALUES (?, ?, 'owner', ?, ?)").bind(id, me.id, today, Date.now()),
     ]);
-    return buildState(env, { ...me, garden_id: id, garden_joined_day: today });
+    return buildState(env, me, id);
   }
 
   if (m === 'POST' && path === '/api/garden/join') {
-    if (me.garden_id) throw bad('Leave your current garden first.');
     const code = String((await body(req)).code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const g = await env.DB.prepare('SELECT * FROM gardens WHERE invite_code = ?').bind(code).first();
     if (!g) throw bad('No garden with that code. Check the letters and try again.');
-    await env.DB.prepare('UPDATE users SET garden_id = ?, garden_joined_day = ? WHERE id = ?').bind(g.id, today, me.id).run();
+    if (await isMember(env, g.id, me.id)) throw bad(`You’re already in ${g.name}.`);
+    if ((await myGardens(env, me.id)).length >= MAX_GARDENS) throw bad(`You can be in up to ${MAX_GARDENS} gardens. Leave one first.`);
+    await env.DB.prepare("INSERT INTO garden_members (garden_id, user_id, role, joined_day, joined_at) VALUES (?, ?, 'member', ?, ?)").bind(g.id, me.id, today, Date.now()).run();
     // Copy the garden's shared habits to the new member.
     const shared = (await env.DB.prepare(
-      `SELECT h.shared_key, h.name, h.icon, h.preset_key, h.freq, h.due_time FROM habits h JOIN users u ON u.id = h.user_id
-       WHERE u.garden_id = ? AND h.shared_key IS NOT NULL AND h.archived_day IS NULL AND u.id != ? GROUP BY h.shared_key`
+      `SELECT h.shared_key, h.name, h.icon, h.preset_key, h.freq, h.due_time FROM habits h
+       WHERE h.garden_id = ? AND h.shared_key IS NOT NULL AND h.archived_day IS NULL AND h.status = 'active' AND h.user_id != ? GROUP BY h.shared_key`
     ).bind(g.id, me.id).all()).results;
     for (const h of shared) {
       const exists = await env.DB.prepare('SELECT id FROM habits WHERE user_id = ? AND shared_key = ? AND archived_day IS NULL').bind(me.id, h.shared_key).first();
       if (!exists) {
         // Shared habits are invitations: the new member chooses whether to join.
-        await env.DB.prepare('INSERT INTO habits (id, user_id, name, icon, preset_key, freq, due_time, shared_key, status, invited_by, created_day, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-          .bind(uid(), me.id, h.name, h.icon, h.preset_key, h.freq, h.due_time, h.shared_key, 'pending', 'your garden', today, Date.now()).run();
+        await env.DB.prepare('INSERT INTO habits (id, user_id, name, icon, preset_key, freq, due_time, shared_key, garden_id, status, invited_by, created_day, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .bind(uid(), me.id, h.name, h.icon, h.preset_key, h.freq, h.due_time, h.shared_key, g.id, 'pending', g.name, today, Date.now()).run();
       }
     }
-    const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(me.id).first();
     ctx.waitUntil((async () => {
-      const others = (await env.DB.prepare('SELECT id FROM users WHERE garden_id = ? AND id != ?').bind(g.id, me.id).all()).results;
-      for (const o of others) await pushToUser(env, o.id, { title: 'Grove', body: `${me.name} joined your garden.`, tag: 'join', url: './#garden' });
+      const others = (await env.DB.prepare('SELECT user_id AS id FROM garden_members WHERE garden_id = ? AND user_id != ?').bind(g.id, me.id).all()).results;
+      for (const o of others) await pushToUser(env, o.id, { title: 'Grove', body: `${me.name} joined ${g.name}.`, tag: 'join', url: './#garden' });
     })());
-    return buildState(env, fresh);
+    return buildState(env, me, g.id);
   }
 
   if (m === 'POST' && path === '/api/garden/leave') {
-    await env.DB.prepare('UPDATE users SET garden_id = NULL, garden_joined_day = NULL WHERE id = ?').bind(me.id).run();
-    return buildState(env, { ...me, garden_id: null });
+    const gid = (await body(req)).gardenId || gsel;
+    if (!gid || !(await isMember(env, gid, me.id))) throw bad('You’re not in that garden.');
+    await env.DB.batch([
+      ...releaseSharedStatements(env, gid, me.id),
+      env.DB.prepare('DELETE FROM garden_members WHERE garden_id = ? AND user_id = ?').bind(gid, me.id),
+    ]);
+    await tidyGarden(env, gid);
+    return buildState(env, me, null);
+  }
+
+  // Only the person who started a garden (or whoever it passed to) can delete it,
+  // and they must type its name. Everyone keeps their own habits and trees.
+  if (m === 'POST' && path === '/api/garden/delete') {
+    const b = await body(req);
+    const g = await env.DB.prepare('SELECT g.*, gm.role FROM gardens g JOIN garden_members gm ON gm.garden_id = g.id AND gm.user_id = ? WHERE g.id = ?').bind(me.id, b.gardenId || '').first();
+    if (!g) throw bad('You’re not in that garden.');
+    if (g.role !== 'owner') throw new HttpError(403, 'Only the person who started this garden can delete it.');
+    if (cleanName(b.confirmName, 40).toLowerCase() !== g.name.toLowerCase()) throw bad(`Type the garden name exactly (“${g.name}”) to delete it.`);
+    const others = (await env.DB.prepare('SELECT user_id AS id FROM garden_members WHERE garden_id = ? AND user_id != ?').bind(g.id, me.id).all()).results;
+    await env.DB.batch([
+      ...releaseSharedStatements(env, g.id),
+      env.DB.prepare('DELETE FROM garden_members WHERE garden_id = ?').bind(g.id),
+      env.DB.prepare('DELETE FROM gardens WHERE id = ?').bind(g.id),
+    ]);
+    ctx.waitUntil((async () => {
+      for (const o of others) await pushToUser(env, o.id, { title: 'Grove', body: `${me.name} closed the garden “${g.name}”. Your habits and tree are kept.`, tag: 'garden-deleted', url: './' });
+    })());
+    return buildState(env, me, null);
   }
 
   if (m === 'POST' && path === '/api/habits') {
@@ -460,18 +523,20 @@ async function route(req, env, ctx) {
     const due = /^\d\d:\d\d$/.test(b.dueTime || '') ? b.dueTime : null;
     const icon = cleanName(b.icon, 20) || null;
     const preset = cleanName(b.presetKey, 40) || null;
-    const targets = b.shared && me.garden_id ? (await loadMembers(env, me)) : [me];
-    const sharedKey = b.shared && me.garden_id ? uid() : null;
+    const shareIn = b.shared ? (b.gardenId || gsel) : null;
+    if (shareIn && !(await isMember(env, shareIn, me.id))) throw bad('You can only share with a garden you’re in.');
+    const targets = shareIn ? await gardenMembers(env, shareIn) : [me];
+    const sharedKey = shareIn ? uid() : null;
     const stmts = targets.map((t) => env.DB.prepare(
-      'INSERT INTO habits (id, user_id, name, icon, preset_key, freq, due_time, shared_key, status, invited_by, created_day, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
-    ).bind(uid(), t.id, name, icon, preset, freq, due, sharedKey, t.id === me.id ? 'active' : 'pending', t.id === me.id ? null : me.name, localNow(t.tz).day, Date.now()));
+      'INSERT INTO habits (id, user_id, name, icon, preset_key, freq, due_time, shared_key, garden_id, status, invited_by, created_day, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+    ).bind(uid(), t.id, name, icon, preset, freq, due, sharedKey, shareIn, t.id === me.id ? 'active' : 'pending', t.id === me.id ? null : me.name, localNow(t.tz).day, Date.now()));
     await env.DB.batch(stmts);
     if (sharedKey) {
       ctx.waitUntil((async () => {
         for (const t of targets) if (t.id !== me.id) await pushToUser(env, t.id, { title: 'Grove', body: `${me.name} invited you to a shared habit: ${name}. Open Grove to join or pass.`, tag: 'habit', url: './#garden' });
       })());
     }
-    return buildState(env, me);
+    return buildState(env, me, gsel);
   }
 
   const inv = path.match(/^\/api\/habits\/([\w-]+)\/(accept|decline)$/);
@@ -484,7 +549,7 @@ async function route(req, env, ctx) {
     } else {
       await env.DB.prepare('DELETE FROM habits WHERE id = ?').bind(h.id).run();
     }
-    return buildState(env, me);
+    return buildState(env, me, gsel);
   }
 
   const hm = path.match(/^\/api\/habits\/([\w-]+)$/);
@@ -507,31 +572,36 @@ async function route(req, env, ctx) {
       const due = b.dueTime === null ? null : /^\d\d:\d\d$/.test(b.dueTime || '') ? b.dueTime : h.due_time;
       await env.DB.prepare('UPDATE habits SET name = ?, freq = ?, due_time = ? WHERE id = ?').bind(name, freq, due, h.id).run();
     }
-    return buildState(env, me);
+    return buildState(env, me, gsel);
   }
 
   if (m === 'POST' && path === '/api/checkin') {
     const b = await body(req);
     const h = await env.DB.prepare('SELECT * FROM habits WHERE id = ? AND user_id = ?').bind(b.habitId, me.id).first();
     if (!h || (h.archived_day && h.archived_day <= today)) throw new HttpError(404, 'Habit not found.');
-    const before = await buildState(env, me);
+    const before = await buildState(env, me, gsel);
     if (b.done) {
       await env.DB.prepare('INSERT OR IGNORE INTO checkins (habit_id, user_id, day, created_at) VALUES (?, ?, ?, ?)').bind(h.id, me.id, today, Date.now()).run();
     } else {
       await env.DB.prepare('DELETE FROM checkins WHERE habit_id = ? AND day = ?').bind(h.id, today).run();
     }
-    const after = await buildState(env, me);
+    const after = await buildState(env, me, gsel);
     const events = {
       levelUp: after.tree.index > before.tree.index ? after.tree : null,
       sharedLevelUp: after.garden && before.garden && after.garden.shared.tree.index > before.garden.shared.tree.index ? after.garden.shared.tree : null,
       dayComplete: after.todayStatus.complete && !before.todayStatus.complete,
       revived: after.todayStatus.complete && !before.todayStatus.complete && (before.health === 'wilting' || before.health === 'dropping'),
     };
-    if (events.dayComplete && me.garden_id && (await countEvents(env, me.id, today, 'day_done')) === 0) {
+    if (events.dayComplete && after.gardens.length && (await countEvents(env, me.id, today, 'day_done')) === 0) {
       await logEvent(env, me.id, today, 'day_done');
       ctx.waitUntil((async () => {
-        for (const o of after.garden.members) {
-          if (o.isMe || o.today.complete || o.today.total === 0) continue;
+        const friends = (await env.DB.prepare(
+          'SELECT DISTINCT u.* FROM garden_members a JOIN garden_members b ON b.garden_id = a.garden_id JOIN users u ON u.id = b.user_id WHERE a.user_id = ? AND b.user_id != ?'
+        ).bind(me.id, me.id).all()).results;
+        if (!friends.length) return;
+        for (const fc of await computeFor(env, friends)) {
+          const o = { id: fc.user.id, today: fc.result.today };
+          if (o.today.complete || o.today.total === 0) continue;
           await pushToUser(env, o.id, { title: 'Grove', body: `${me.name} just checked in. You got this — your turn when you're ready.`, tag: 'daydone-' + me.id, url: './' });
         }
       })());
@@ -542,8 +612,9 @@ async function route(req, env, ctx) {
   if (m === 'POST' && path === '/api/nudge') {
     const b = await body(req);
     const kind = b.kind === 'cheer' ? 'cheer' : 'nudge';
-    if (!me.garden_id) throw bad('Join a garden first.');
-    const target = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND garden_id = ?').bind(b.toUserId, me.garden_id).first();
+    const target = await env.DB.prepare(
+      'SELECT u.* FROM users u JOIN garden_members b ON b.user_id = u.id JOIN garden_members a ON a.garden_id = b.garden_id AND a.user_id = ? WHERE u.id = ? LIMIT 1'
+    ).bind(me.id, b.toUserId).first();
     if (!target || target.id === me.id) throw bad('That person isn’t in your garden.');
     const targetDay = localNow(target.tz);
     // Caps count everything the recipient gets today, from the whole garden.
@@ -560,7 +631,7 @@ async function route(req, env, ctx) {
     const delivered = await pushToUser(env, target.id, kind === 'cheer'
       ? { title: `${me.name} is rooting for you`, body: 'Keep going — you got this.', tag: 'cheer', url: './' }
       : { title: `${me.name} is cheering you on`, body: "You got this — there's still time to check in today.", tag: 'nudge', url: './' });
-    return { delivered, left: cap - used - 1, state: await buildState(env, me) };
+    return { delivered, left: cap - used - 1, state: await buildState(env, me, gsel) };
   }
 
   if (m === 'POST' && path === '/api/push/subscribe') {
